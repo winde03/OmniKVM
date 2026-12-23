@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+ <key>CFBundleDisplayName</key><string>OmniKVM</string>
+ <key>CFBundleName</key><string>OmniKVM</string>
+ <key>CFBundleIdentifier</key><string>cn.omnikvm.desktop</string>
+ <key>CFBundleIconFile</key><string>OmniKVM.icns</string>
+ <key>CFBundleExecutable</key><string>OmniKVM</string>
+ <key>CFBundleVersion</key><string>10</string>
+ <key>CFBundleShortVersionString</key><string>0.3.2</string>
+ <key>CFBundlePackageType</key><string>APPL</string>
+ <key>CFBundleDevelopmentRegion</key><string>zh_CN</string>
+ <key>LSMinimumSystemVersion</key><string>12.0</string>
+ <key>NSHighResolutionCapable</key><true/>
+ <key>NSPrincipalClass</key><string>NSApplication</string>
+ <key>NSLocalNetworkUsageDescription</key><string>用于在局域网中发现并连接你确认配对的电脑，共享键鼠、选定窗口、文本和文件。</string>
+ <key>NSDownloadsFolderUsageDescription</key><string>将你确认接收的文件保存到下载目录内的 OmniKVM 文件夹。</string>
+ <key>NSInputMonitoringUsageDescription</key><string>仅在你启用主机并连接从控后监听键鼠，跨屏时转发操作。</string>
+ <key>NSAppTransportSecurity</key>
+ <dict><key>NSAllowsLocalNetworking</key><true/></dict>
+</dict>
+</plist>

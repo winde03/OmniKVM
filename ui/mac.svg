@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 300" preserveAspectRatio="none">
+  <defs>
+    <linearGradient id="sea" x1="0" y1="0" x2="0.38" y2="1">
+      <stop stop-color="#b2df9c"/>
+      <stop offset=".35" stop-color="#3aa9b5"/>
+      <stop offset=".66" stop-color="#0568ab"/>
+      <stop offset="1" stop-color="#06215c"/>
+    </linearGradient>
+    <linearGradient id="r" x1="1" y1="0" x2=".22" y2="1">
+      <stop stop-color="#289492"/><stop offset=".46" stop-color="#79cc99"/><stop offset="1" stop-color="#005995"/>
+    </linearGradient>
+    <linearGradient id="b" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#41bbb0"/><stop offset="1" stop-color="#0067cb"/>
+    </linearGradient>
+    <radialGradient id="sun" cx=".48" cy="-.09" r=".75">
+      <stop stop-color="#f3f7bf"/><stop offset=".25" stop-color="#ddedaa" stop-opacity=".68"/><stop offset=".8" stop-color="#dfebae" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="shade" x1="0" y1=".25" x2="0" y2="1">
+      <stop stop-color="#081a53" stop-opacity="0"/><stop offset="1" stop-color="#042067" stop-opacity=".34"/>
+    </linearGradient>
+    <filter id="water"><feGaussianBlur stdDeviation="3.1"/></filter>
+  </defs>
+  <rect width="480" height="300" fill="url(#sea)"/>
+  <g filter="url(#water)">
+    <path fill="url(#r)" d="M196 -9H490V320H250Z"/>
+    <path fill="#2d799f" d="M229 -5H370L490 50V185Z"/>
+    <path fill="#137f9a" d="M177 -4H260L490 167V310Z"/>
+    <path fill="#58bcaf" d="M218 -4H245L490 100V114Z"/>
+    <path fill="#a5d991" d="M210 -4H246L490 218V316Z"/>
+    <path fill="#63c498" d="M218 -4H233L490 291V316H357Z"/>
+    <path fill="#9ed8a0" d="M210 -4H224L409 316H372Z"/>
+    <path fill="#439fa1" d="M208 -4H216L338 316H275Z"/>
+    <path fill="#1678ad" d="M208 -4H220L249 316H110Z"/>
+    <path fill="#49a2b3" d="M216 -4H226L238 316H180Z" opacity=".5"/>
+    <path fill="#0069be" d="M210 -4H207L55 316H147Z"/>
+    <path fill="url(#b)" d="M174 -4H207L-10 290V149Z"/>
+    <path fill="#0372bf" d="M186 -4H200L-10 216V177Z"/>
+    <path fill="#8ed3ac" d="M170 -4H195L-10 145V71Z"/>
+    <path fill="#0091ac" d="M156 -4H172L-10 103V65Z"/>
+    <path fill="#bee398" d="M164 -4H196L-10 61V29Z"/>
+  </g>
+  <rect width="480" height="300" fill="url(#sun)"/>
+  <rect width="480" height="300" fill="url(#shade)"/>
+</svg>

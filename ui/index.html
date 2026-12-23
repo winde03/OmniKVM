@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="referrer" content="no-referrer">
+  <title>OmniKVM</title>
+  <link href="style.css" rel="stylesheet">
+  <script defer src="app.js"></script>
+</head>
+<body>
+<div id="welcome" hidden>
+  <div class="intro">
+    <div class="wordmark"><span class="logo" data-icon="logo"></span>OmniKVM</div>
+    <h1 id="roleTitle">选择这台电脑的角色</h1>
+    <div id="roles" role="group" aria-labelledby="roleTitle">
+      <button data-start="host">
+        <i data-icon="keyboard"></i>
+        <strong>主机</strong>
+        <small>用本机的键盘和鼠标控制其他电脑。</small>
+      </button>
+      <button data-start="client">
+        <i data-icon="laptop"></i>
+        <strong>从控</strong>
+        <small>用主机的键盘和鼠标操作这台电脑。</small>
+      </button>
+    </div>
+    <div id="startStatus" role="status"></div>
+  </div>
+</div>
+<header hidden>
+  <div class="brand"><span class="logo" data-icon="logo"></span>OmniKVM</div>
+  <nav aria-label="主导航">
+    <button data-page="screens"><i data-icon="display"></i>屏幕</button>
+    <button data-page="devices" aria-current="page"><i data-icon="devices"></i>设备<span class="count" id="pairBadge" hidden></span></button>
+    <button data-page="files"><i data-icon="folder"></i>文件<span class="count" id="fileBadge" hidden></span></button>
+    <button data-page="clipboard"><i data-icon="clipboard"></i>剪贴板</button>
+  </nav>
+  <button class="status badge" id="status" data-page="devices"><b class="dot"></b><span>正在连接</span></button>
+</header>
+<main hidden>
+  <section id="screens" hidden>
+    <div id="canvas">
+      <div class="bar">
+        <span class="badge" id="canvasLabel" hidden></span>
+        <button class="ghost" data-page="devices" id="windowHint" hidden><i data-icon="window"></i><span></span></button>
+        <button class="ghost" data-action="reset" id="reset" hidden><i data-icon="reset"></i>恢复默认布局</button>
+      </div>
+      <div id="map" aria-label="屏幕布局"><svg id="links" aria-hidden="true"></svg><div id="monitors"></div></div>
+      <div class="dock" id="dock"></div>
+    </div>
+    <aside>
+      <div class="inspector glass">
+        <div class="summary">
+          <span class="screenIcon"><i></i></span>
+          <div><strong id="screenName">屏幕</strong><small id="resolution"></small></div>
+        </div>
+        <div id="geometry">
+          <div class="group">
+            <h3>屏幕方向</h3>
+            <div class="segments" id="orient" aria-label="屏幕方向">
+              <button data-deg="0">0°</button><button data-deg="90">90°</button><button data-deg="180">180°</button><button data-deg="270">270°</button>
+            </div>
+          </div>
+          <div class="group">
+            <h3>位置</h3>
+            <div class="coords">
+              <label>X<input id="posX" type="number" step="1" min="-1000000" max="1000000" aria-label="横坐标"></label>
+              <label>Y<input id="posY" type="number" step="1" min="-1000000" max="1000000" aria-label="纵坐标"></label>
+            </div>
+            <label class="scale" for="scale">缩放 <output id="percent">100%</output></label>
+            <input type="range" id="scale" min="25" max="400" step="5" value="100">
+          </div>
+        </div>
+        <div class="group" id="toggles">
+          <h3>共享选项</h3>
+          <button class="switch" role="switch" data-setting="map" title="在 macOS 与 Windows 之间互换 Command 和 Control 键"><span>⌘ Cmd ↔ Ctrl 映射</span><b></b></button>
+          <button class="switch blue" role="switch" data-setting="clip" title="在已配对且开启同步的设备间共享纯文本"><span>自动同步剪贴板</span><b></b></button>
+          <button class="switch" role="switch" data-setting="clamp" title="仅在两台电脑的屏幕外缘相接处切换，关闭后可跨越间隙"><span>仅相邻边缘跨机切换</span><b></b></button>
+        </div>
+        <div id="legend" hidden aria-label="跨机切换路径">
+          <span>相邻</span><span class="gap">跨间隙</span><span class="closed">不可用</span>
+        </div>
+        <div id="editHelp"></div>
+      </div>
+    </aside>
+  </section>
+
+  <section id="devices" class="scroll" hidden>
+    <div class="content">
+      <div class="heading"><div><h1>设备</h1><p>请将主机与从控连接到同一个局域网。</p></div><div id="service"></div></div>
+      <div class="glass card">
+        <div id="local" class="row"></div>
+        <div class="attention" id="permissions" role="status" hidden></div>
+        <div id="notice" class="attention" hidden></div>
+      </div>
+      <div class="subhead"><h2 id="peerTitle">配对设备</h2><span id="scanStatus"></span></div>
+      <div class="glass card list" id="peers"></div>
+      <form id="manual" hidden><label for="address">手动连接</label><input type="text" placeholder="主机的局域网 IPv4 地址" id="address" required autocomplete="off" spellcheck="false" maxlength="64"><button type="submit">连接</button></form>
+      <div class="glass card" id="windowCard" role="group" aria-label="Windows 浮窗" hidden>
+        <div class="row">
+          <span class="symbol"><i data-icon="window"></i></span>
+          <div class="grow">
+            <div class="windowHeading"><strong>Windows 浮窗</strong><span class="badge" id="windowCount" hidden></span></div>
+            <small id="windowSummary"></small>
+          </div>
+          <button id="stopAllWindows" data-action="window-stop-all" hidden>全部停止</button>
+          <button class="switch" id="windowAllow" role="switch" aria-checked="false" data-action="window-allow" hidden><span>允许窗口拖到 Mac</span><b></b></button>
+        </div>
+        <div id="windowSession" class="row" hidden>
+          <span class="badge good"><b class="dot"></b>浮窗共享中</span>
+          <div class="grow"><strong id="windowTitle" dir="auto"></strong></div>
+          <button id="stopWindows" data-action="window-stop">停止浮窗</button>
+        </div>
+        <div id="windowSessions" role="list" aria-label="正在共享的窗口" hidden></div>
+        <p id="windowHelp" class="hint">用 Mac 键鼠控制 Windows 时，拖住前台窗口的标题栏，移到通往 Mac 的屏幕边缘后松手。也可以指向前台窗口，按 <kbd>Ctrl + Option + W</kbd>。</p>
+        <div id="windowNotice" class="attention" role="status" hidden></div>
+      </div>
+      <div id="howTo" class="footnote"></div>
+    </div>
+  </section>
+
+  <section id="files" class="scroll" hidden>
+    <div class="content">
+      <div class="heading"><div><h1>文件共享</h1><p>从控之间的文件由主机转发。单个文件最大 100 GiB，请在 2 分钟内接收。</p></div>
+        <button data-action="folder"><i data-icon="folder"></i>打开接收目录</button>
+      </div>
+      <div class="row" id="receiveLocation" hidden>
+        <label for="receiveDir">本机接收目录</label>
+        <input class="grow" id="receiveDir" readonly dir="ltr" spellcheck="false">
+        <button data-action="copy-folder">复制路径</button>
+      </div>
+      <div class="glass card">
+        <div class="recipient"><label for="recipient">发送至</label><select id="recipient"></select></div>
+        <div id="drop">
+          <i data-icon="upload"></i>
+          <strong>拖放文件到这里</strong>
+          <span id="fileHelp">选择已连接的电脑后即可发送</span>
+          <button id="pick" class="primary">选择文件</button>
+          <input id="fileInput" type="file" multiple hidden>
+        </div>
+        <div id="queue" hidden></div>
+      </div>
+      <div class="subhead"><h2>传输记录</h2><small>仅显示本次运行的任务</small></div>
+      <div class="glass card list" id="transfers"></div>
+    </div>
+  </section>
+
+  <section id="clipboard" class="scroll" hidden>
+    <div class="content">
+      <div class="heading"><div><h1>剪贴板</h1><p>在一台电脑上复制，在另一台电脑上粘贴。</p></div></div>
+      <div class="glass card">
+        <div class="row"><span class="symbol"><i data-icon="clipboard"></i></span><div class="grow"><strong>自动同步纯文本</strong><small>每次最多同步 1 MiB。请在需要同步的每台电脑上打开此选项。</small></div>
+          <button class="switch blue" data-setting="clip" role="switch" aria-label="自动同步剪贴板"><b></b></button>
+        </div>
+        <div class="attention" id="clipState"></div>
+        <p class="hint">开启后，新复制的文本可能包含密码、验证码等敏感内容。仅与可信设备配对，需要时可在这里随时关闭同步。</p>
+      </div>
+      <div class="subhead"><h2>已连接设备</h2><button class="ghost" data-page="devices">管理设备<i data-icon="arrow"></i></button></div>
+      <div class="glass card list" id="clipPeers"></div>
+      <div class="footnote">传送文件请使用「文件」页面。剪贴板不支持图片和文件。</div>
+    </div>
+  </section>
+</main>
+<div id="toast" hidden role="status"></div>
+<div id="confirm" class="overlay" hidden>
+  <div class="glass card dialog" role="alertdialog" aria-modal="true" aria-labelledby="question">
+    <strong id="question"></strong><p id="explanation"></p>
+    <div><button id="dismiss">取消</button><button id="confirmBtn" class="danger">确认</button></div>
+  </div>
+</div>
+</body>
+</html>

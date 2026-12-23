@@ -1,0 +1,17 @@
+/build/
+/dist/
+*.syso
+cmd/setup/payload/*.exe
+.DS_Store
+
+# Local identity and pairing state
+identity.pem
+paired.json
+options.json
+*.key
+*.p12
+*.pfx
+.env
+.env.*
+!.env.example
+node_modules/
