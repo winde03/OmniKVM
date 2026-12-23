@@ -2,26 +2,32 @@
   <img src="docs/images/icon.png" width="88" height="88" alt="">
   <h1>OmniKVM</h1>
   <p><strong>Use one keyboard and mouse across Mac and Windows. Drag individual Windows apps onto your Mac.</strong></p>
-  <p>0.3.3 preview · macOS 12+ · Windows x64 · <a href="LICENSE">MIT</a></p>
-  <p><a href="https://github.com/winde03/OmniKVM/releases/tag/v0.3.3">Download preview</a> · <a href="README.md">简体中文</a> · <a href="#quick-start">Quick start</a> · <a href="#build-from-source">Build from source</a></p>
+  <p>0.3.4 preview · macOS 12+ · Windows x64 · <a href="LICENSE">MIT</a></p>
+  <p><a href="https://github.com/winde03/OmniKVM/releases/tag/v0.3.4">Download preview</a> · <a href="README.md">简体中文</a> · <a href="#quick-start">Quick start</a> · <a href="#build-from-source">Build from source</a></p>
 </div>
 
 ![Drag Notepad to the edge of the Windows display, type in the Mac view, then close the view while the original stays open.](docs/images/window-drag.gif)
 
 *Illustrated walkthrough. The app and its files stay on Windows. A borderless window on the Mac displays the selected app and sends clicks, scrolling and committed text back to it.*
 
-## Download 0.3.3
+## Download 0.3.4
 
 | Platform | File | Installation |
 | --- | --- | --- |
-| macOS 12+, Apple silicon or Intel | [OmniKVM.pkg](https://github.com/winde03/OmniKVM/releases/download/v0.3.3/OmniKVM.pkg) | Open the package and launch OmniKVM from Applications |
-| Windows x64 | [OmniKVM.exe](https://github.com/winde03/OmniKVM/releases/download/v0.3.3/OmniKVM.exe) | Exit the previous version from the tray and run the portable executable |
+| macOS 12+, Apple silicon or Intel | [OmniKVM.pkg](https://github.com/winde03/OmniKVM/releases/download/v0.3.4/OmniKVM.pkg) | Open the package and launch OmniKVM from Applications |
+| Windows x64 | [OmniKVM.exe](https://github.com/winde03/OmniKVM/releases/download/v0.3.4/OmniKVM.exe) | Exit the previous version from the tray and run the portable executable |
 
-**Preview builds.** The Mac app is ad hoc signed. The installer is unsigned and has not been notarized. The Windows executable is unsigned. Review the [release notes and checksums](https://github.com/winde03/OmniKVM/releases/tag/v0.3.3) before installing. A Mac update may require renewed control permission.
+**Preview builds.** The Mac app is ad hoc signed. The installer is unsigned and has not been notarized. The Windows executable is unsigned. Review the [release notes and checksums](https://github.com/winde03/OmniKVM/releases/tag/v0.3.4) before installing. A Mac update may require renewed control permission.
+
+### Automatic updates
+
+Install 0.3.4 manually on each computer once if upgrading from 0.3.3 or earlier. Both apps then check this repository at startup and every six hours, including preview releases. In **设备 → 软件更新** (Devices → Software update), check the version, view download progress or turn off automatic updates.
+
+OmniKVM verifies the signed release manifest and download, waits for input to return to the host, all shared windows to close and transfers to finish, then counts down ten seconds before installing and restarting. You can cancel during download or while waiting. macOS may ask for administrator approval. Keep the portable Windows app in a writable folder.
 
 ## Quick start
 
-Connect both computers to the same trusted LAN. Either platform can host keyboard and mouse sharing. For individual windows, use **0.3.3 on both computers**, with the **Mac as host and Windows as client**. The app currently uses Chinese UI labels.
+Connect both computers to the same trusted LAN. Either platform can host keyboard and mouse sharing. For individual windows, use **0.3.4 on both computers**, with the **Mac as host and Windows as client**. The app currently uses Chinese UI labels.
 
 1. On the Mac, select **主机** (host) and grant the requested control permission. On Windows, select **从控** (client), choose the Mac and request pairing. Compare the eight-digit codes and confirm on both computers.
 2. Open **屏幕** (screens) on the Mac. Drag the displays into the same arrangement as your desk. Test the pointer in both directions across the shared edge.
@@ -34,7 +40,7 @@ For a maximized window or custom title bar, point to the foreground app on Windo
 
 ## Three examples
 
-The screenshots below show the actual interface with sample devices, windows, latencies and frame rates.
+The screenshots below show the actual interface with sample devices, windows, latencies, frame rates and update progress.
 
 ### Arrange displays of different heights
 
@@ -92,7 +98,7 @@ go test -race ./...
 bash scripts/build.sh all
 ```
 
-Find `OmniKVM.pkg` (Apple silicon and Intel) and `OmniKVM.exe` (portable, Windows x64) in `dist/OmniKVM-0.3.3/`. By default the Mac app is ad hoc signed, the installer is not notarized and the Windows executable is unsigned.
+Find `OmniKVM.pkg` (Apple silicon and Intel) and `OmniKVM.exe` (portable, Windows x64) in `dist/OmniKVM-0.3.4/`. By default the Mac app is ad hoc signed, the installer is not notarized and the Windows executable is unsigned.
 
 See the [developer notes](docs/DEVELOPMENT.md) and [installation guide](OmniKVM-安装指南.md) in Chinese. When filing an issue, include both OS versions, device roles, screen layout and steps to reproduce. Remove private keys, pairing data and personal content.
 

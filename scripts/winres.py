@@ -4,6 +4,7 @@
 Example: python3 scripts/winres.py amd64 build/OmniKVM.iconset icon_windows_amd64.syso
 """
 import argparse
+import plistlib
 from pathlib import Path
 from struct import pack, pack_into, unpack_from
 
@@ -12,9 +13,10 @@ MACHINES = {"amd64": (0x8664, 3), "arm64": (0xAA64, 2)}
 SIZES = (16, 32, 128, 256)
 RT_ICON, RT_GROUP_ICON, RT_MANIFEST = 3, 14, 24
 LANG_NEUTRAL = 0
+VERSION = plistlib.loads((Path(__file__).parent / "Info.plist").read_bytes())["CFBundleShortVersionString"]
 MANIFEST = b"""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
-  <assemblyIdentity type="win32" name="OmniKVM" version="0.3.3.0" processorArchitecture="*"/>
+  <assemblyIdentity type="win32" name="OmniKVM" version="APP_VERSION.0" processorArchitecture="*"/>
   <description>OmniKVM</description>
   <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3">
     <security>
@@ -35,7 +37,7 @@ MANIFEST = b"""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
     </windowsSettings>
   </application>
 </assembly>
-"""
+""".replace(b"APP_VERSION", VERSION.encode("ascii"))
 
 
 def resources(iconset):

@@ -25,6 +25,7 @@ assert data[:2]==b'MZ' and data[pe:pe+4]==b'PE\0\0'
 assert struct.unpack_from('<H',data,pe+4)[0]==0x8664
 assert struct.unpack_from('<H',data,pe+24+68)[0]==2
 assert b'level="asInvoker" uiAccess="false"' in data
+assert ('name="OmniKVM" version="'+version+'.0"').encode() in data
 verify_ui(data)
 
 with tempfile.TemporaryDirectory(dir='build') as tmp:

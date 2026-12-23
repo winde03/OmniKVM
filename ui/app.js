@@ -97,8 +97,9 @@ async function refresh(watch = false) {
   catch {
     if (n !== seq) return;
     if (!state) $('#welcome').hidden = false;
-    $('#startStatus').textContent = '本地服务未连接，请重新打开 OmniKVM。';
-    $('#status span').textContent = '本地服务未连接';
+    const restarting = state?.update?.phase === 'installing';
+    $('#startStatus').textContent = restarting ? '正在重启 OmniKVM…' : '本地服务未连接，请重新打开 OmniKVM。';
+    $('#status span').textContent = restarting ? '正在重启 OmniKVM…' : '本地服务未连接';
     $('#status').className = 'status badge warn';
     pollTimer = setTimeout(()=>refresh(), 950);
     return;
@@ -163,6 +164,7 @@ function render() {
   // No keyboard or sharing controls are available until a role is running.
   $('#welcome').hidden = state.running;
   $('header').hidden = $('main').hidden = !state.running;
+  renderUpdate();
   if (!state.running) {
     $('#confirm').hidden = true;
     selected = '';
@@ -639,6 +641,55 @@ function toggleWindowSharing() {
   });
   windowConsent={id:peer.id,grant,multi,limit};
 }
+// The updater is local to this computer and available before choosing a role.
+// Keep one set of controls so polling cannot replace a focused button.
+function renderUpdate() {
+  const u=state.update, row=$('#updateRow'), badge=$('#updateBadge');
+  badge.hidden=true;
+  row.hidden=!u?.current;
+  if (row.hidden) return;
+  const parent=$(state.running?'#localCard':'#welcomeUpdate');
+  if (row.parentElement!==parent) parent.append(row);
+  const phase=u.phase, latest=safe(u.latest), auto=!!u.auto;
+  const progress=Math.max(0,Math.min(100,Math.round(Number(u.progress)||0)));
+  const downloading=phase==='downloading', installing=phase==='installing';
+  const cancel=downloading || phase==='waiting';
+  const retry=phase==='error' && latest && latest!==u.current;
+  const install=phase==='available' || !!retry;
+  const warn=phase==='error' || phase==='waiting';
+  const message={
+    idle:auto?'从 GitHub 自动下载新版，空闲时安装并重启 OmniKVM。':'可手动从 GitHub 检查更新。',
+    checking:'正在从 GitHub 检查更新…',
+    current:'已是最新版本。',
+    available:'发现新版本 '+latest+'，下载后会在空闲时安装并重启 OmniKVM。',
+    downloading:'正在下载 '+latest+' · '+progress+'%，完成后将在空闲时安装并重启。',
+    waiting:safe(u.message) || '下载完成，等待本机空闲时安装并重启。',
+    installing:'正在安装 '+latest+'。'+(state.local.os==='darwin'
+      ? '若系统要求授权，请在本机确认。更新后可能需要重新授予控制权限。'
+      : '将更新当前目录中的程序并重启 OmniKVM。'),
+    error:safe(u.message) || '更新失败，请稍后重试。'
+  }[phase];
+  const status=$('#updateStatus'), check=$('#updateCheck'), button=$('#updateInstall');
+  $('#updateVersion').textContent='当前版本 '+safe(u.current)+(warn && latest && latest!==u.current?' → '+latest:'');
+  if (status.textContent!==message) status.textContent=message || '';
+  status.className=warn?'warn':phase==='available'?'good':'';
+  if (warn || phase==='available') {
+    badge.hidden=false;
+    badge.className='dot '+status.className;
+    badge.title=phase==='error'?'更新失败':warn?'等待安装更新':'发现新版本';
+    badge.setAttribute('aria-label',badge.title);
+  }
+  $('#updateProgress').hidden=!downloading;
+  if (downloading) $('#updateProgress').value=progress;
+  $('#updateAuto').setAttribute('aria-checked',String(auto));
+  $('#updateAuto').disabled=installing;
+  $('#updateCancel').hidden=!cancel;
+  button.hidden=!install;
+  button.textContent=retry?'重试安装':'下载并安装';
+  check.hidden=cancel || install;
+  check.disabled=phase==='checking' || installing;
+  check.textContent=installing?'安装中…':phase==='checking'?'检查中…':phase==='error'?'重新检查':'检查更新';
+}
 function renderDevices(issue) {
   const {role,local}=state;
   const host=role==='host';
@@ -787,6 +838,11 @@ document.addEventListener('click',async e=>{
   const b=e.target.closest('button');
   if (!b || b.disabled || !$('#confirm').hidden) return;
   const {page:to,start,setting,action:verb,id,address,code,deg}=b.dataset;
+  if (b.closest('#updateRow')) {
+    if (!state?.update || b.hidden || $('#updateRow').hidden) return;
+    if (verb==='update-auto') return action(verb,{value:!state.update.auto});
+    return action(verb);
+  }
   if (start) {
     if (busy || state?.running) return;
     $$('#roles button').forEach(el => el.disabled=true);

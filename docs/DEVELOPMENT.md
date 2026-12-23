@@ -23,13 +23,38 @@ bash scripts/build.sh all
 
 构建脚本使用 `plutil` 读取版本，并用 Swift 生成图标，单独打包 Windows 也需要在 Mac 上运行。`cmd/setup` 是历史安装器，当前 Windows 版本直接运行便携程序。不要删掉 `cmd/setup/payload/README.txt`，它是历史安装器编译时嵌入的占位文件。
 
-发布目录为 `dist/OmniKVM-0.3.3/`。验包脚本要求目录里只有上述两个文件，其他归档请放在目录外。脚本会核对 Windows PE 架构、GUI 子系统、Mac 安装位置、两种 Mac 可执行文件的架构、应用签名和嵌入的界面。
+发布目录为 `dist/OmniKVM-0.3.4/`。验包脚本要求目录里只有上述两个文件，其他归档请放在目录外。脚本会核对 Windows PE 架构、GUI 子系统、Mac 安装位置、两种 Mac 可执行文件的架构、应用签名和嵌入的界面。
 
 ### 签名和版本
 
 未设置 `MAC_SIGN_IDENTITY` 时，Mac 应用使用临时签名。macOS 可能在更新后要求重新授权。可通过该变量指定本机可用的 Developer ID Application 证书名或指纹，签名失败时构建会中止。脚本仅签署应用，不签署安装包、不执行公证。Windows 端不包含发布者签名。
 
-发新版时，检查 `scripts/Info.plist` 和 `scripts/winres.py` 中的版本，并同步更新文档。不要把签名证书、私钥或本机配对数据提交到仓库。
+发新版时，递增 `scripts/Info.plist` 的短版本和构建号，并同步更新文档。打包脚本从同一份 plist 生成 Windows 清单并向两端注入 `internal/update.Version`。直接执行 `go build` 时该字段为空，开发构建不会自动替换自身。
+
+### 发布带自动更新的版本
+
+0.3.4 开始，客户端读取本仓库最近 100 个公开 Release（含预览版），按三个数字比较 `vX.Y.Z` 标签。跳过草稿、非规范标签和旧版本。客户端仅使用内置仓库和固定文件名下载。签名绑定项目、版本、两端文件的大小与 SHA-256。单个更新包上限为 256 MiB。
+
+发布者在构建并验包后执行以下命令。签名私钥应独立保管并做加密备份，权限为 `0600`。请勿把它复制到源码、安装包、公开附件或日志。
+
+```sh
+bash scripts/build.sh all
+OMNIKVM_UPDATE_KEY="/path/to/private/update.key" bash scripts/prepare-update.sh
+```
+
+把 `dist/OmniKVM-X.Y.Z/` 中的 `OmniKVM.pkg`、`OmniKVM.exe` 和 `dist/OmniKVM-X.Y.Z-update/` 中的 `OmniKVM-update.json`、`SHA256SUMS.txt` 一并附加到同一版本的 GitHub Release。建议先准备草稿，上传完成后再公开。签名后重新构建必须重新生成更新清单。发布后可用以下命令实际检查、下载和验证两个文件，测试不会启动安装器。
+
+```sh
+OMNIKVM_TEST_GITHUB=0.3.4 go test -run '^TestGitHubReleaseFixture$' -count=1 -v ./internal/update
+```
+
+独立分支发布前应替换 `internal/update/feed` 中的仓库名和公钥。仅初次创建独立渠道时，在已保护的目录中运行 `go run ./cmd/update-sign -init -key /path/to/private/update.key`。命令只输出公钥并拒绝覆盖现有文件。后续版本必须沿用同一密钥，丢失后，旧客户端需要手动安装内置新公钥的版本。
+
+### 安装与恢复
+
+控制面板只能发起本机检查、切换开关、请求安装或取消本次更新。应用不接受对端或浏览器指定的下载 URL、可执行文件名和安装路径。更新任务会等待文件收发、中转、浮窗和远程键鼠空闲。进入安装阶段前会重新核对状态并暂停共享，保留原连接偏好。安装失败时尝试恢复原角色。
+
+Mac 校验当前应用位置、标识、版本、双架构和代码签名。由用户拥有且可写的应用包优先原子交换，系统安装的应用可能需要 macOS 管理员确认。Windows 会在原目录暂存新版，等待新进程确认版本后再让旧进程退出。更新包的 Ed25519 签名独立于平台发布者证书。
 
 ## 代码地图
 
@@ -42,6 +67,7 @@ bash scripts/build.sh all
 | [internal/desk](../internal/desk) | 角色、焦点、配置、窗口会话、设备名册和面板接口 |
 | [internal/link](../internal/link) | 局域网发现、设备身份、配对、重连和传输通道 |
 | [internal/window](../internal/window) | 浮窗帧格式、大小限制、输入事件校验 |
+| [internal/update](../internal/update) | 检查 GitHub 版本、验证更新、原位替换与重启 |
 | [internal/drop](../internal/drop) | 文件接收确认、分块传输、校验、中转和落盘 |
 | [internal/wire](../internal/wire) | 设备、屏幕、输入和消息的公共类型 |
 
@@ -88,6 +114,7 @@ npm install --prefix build/ui-test --no-save jsdom@26.1.0
 export NODE_PATH="$PWD/build/ui-test/node_modules"
 node scripts/tests/multi-window.cjs
 node scripts/tests/receive-folder.cjs
+node scripts/tests/update.cjs
 ```
 
 改动跨屏和浮窗逻辑时，建议再用两台实际电脑检查以下场景。

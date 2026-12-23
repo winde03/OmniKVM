@@ -394,3 +394,11 @@ func Run(url string, capture Capture, started, quit func()) {
 
 // ShowError reports startup failures when no console is attached.
 func ShowError(s string) { message(s) }
+
+// QuitForUpdate posts WM_CLOSE to the tray thread. Its ordinary destruction
+// path releases held inputs and the single-instance mutex at process exit.
+func QuitForUpdate() {
+	if hwnd := owner.Load(); hwnd != 0 {
+		postMessage.Call(hwnd, 0x10, 0, 0)
+	}
+}

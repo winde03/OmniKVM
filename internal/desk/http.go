@@ -25,6 +25,7 @@ type peerState struct {
 	Clip  bool `json:"clip"`
 }
 type state struct {
+	Update      *updateStatus    `json:"update,omitempty"`
 	Window      *windowStatus    `json:"window,omitempty"`
 	Scan        bool             `json:"scan"`
 	FilePeers   []filePeer       `json:"filePeers"`
@@ -81,6 +82,10 @@ func (a *App) snapshot() state {
 		Role: a.prefs.Role, Running: a.running, Ready: a.ready(), InputStatus: a.inputStatus, Active: a.router.current(),
 		Peers: make([]peerState, 0, len(peers)), Tiles: a.tiles, Settings: a.prefs.Settings,
 		ReceiveDir: a.folder, Transfers: transfers, ClipInfo: a.clipInfo, Notice: a.resumeError,
+	}
+	if a.updates != nil {
+		status := a.updates.status
+		st.Update = &status
 	}
 	if a.running && a.prefs.Role == "host" {
 		st.HostID, st.DeskDevices = a.local.ID, a.hostDevices()
@@ -195,6 +200,11 @@ func (a *App) handler(assets fs.FS, host, secret string) http.Handler {
 			}
 			// Read directly from the WebView's raw File body. No multipart buffers
 			// or staging copies. Limit to exactly the advertised byte count.
+			if !a.beginTransfer() {
+				fail(w, 400, errors.New("请先连接设备"))
+				return
+			}
+			defer a.endTransfer()
 			err = a.drops.Send(r.Context(), q.Get("peer"), q.Get("name"), size, io.LimitReader(&uploadReader{r.Body, http.NewResponseController(w)}, size))
 		default:
 			fail(w, 404, errors.New("接口不存在"))

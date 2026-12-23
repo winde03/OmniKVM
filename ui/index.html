@@ -27,13 +27,14 @@
       </button>
     </div>
     <div id="startStatus" role="status"></div>
+    <div id="welcomeUpdate"></div>
   </div>
 </div>
 <header hidden>
   <div class="brand"><span class="logo" data-icon="logo"></span>OmniKVM</div>
   <nav aria-label="主导航">
     <button data-page="screens"><i data-icon="display"></i>屏幕</button>
-    <button data-page="devices" aria-current="page"><i data-icon="devices"></i>设备<span class="count" id="pairBadge" hidden></span></button>
+    <button data-page="devices" aria-current="page"><i data-icon="devices"></i>设备<span class="count" id="pairBadge" hidden></span><span id="updateBadge" class="dot" hidden></span></button>
     <button data-page="files"><i data-icon="folder"></i>文件<span class="count" id="fileBadge" hidden></span></button>
     <button data-page="clipboard"><i data-icon="clipboard"></i>剪贴板</button>
   </nav>
@@ -90,10 +91,22 @@
   <section id="devices" class="scroll" hidden>
     <div class="content">
       <div class="heading"><div><h1>设备</h1><p>请将主机与从控连接到同一个局域网。</p></div><div id="service"></div></div>
-      <div class="glass card">
+      <div class="glass card" id="localCard">
         <div id="local" class="row"></div>
         <div class="attention" id="permissions" role="status" hidden></div>
         <div id="notice" class="attention" hidden></div>
+        <div class="row" id="updateRow" role="group" aria-label="软件更新" hidden>
+          <span class="symbol"><i data-icon="download"></i></span>
+          <div class="grow">
+            <div class="updateHeading"><strong>软件更新</strong><span id="updateVersion"></span></div>
+            <small id="updateStatus" role="status"></small>
+            <progress id="updateProgress" max="100" aria-label="更新下载进度" hidden></progress>
+          </div>
+          <button class="switch" role="switch" id="updateAuto" aria-checked="false" data-action="update-auto" title="启动时及此后每 6 小时从 GitHub 检查更新，下载完成后在空闲时安装并重启 OmniKVM"><span>自动更新</span><b></b></button>
+          <button id="updateCheck" data-action="update-check">检查更新</button>
+          <button id="updateInstall" data-action="update-install" class="primary" hidden>下载并安装</button>
+          <button id="updateCancel" data-action="update-cancel" hidden>取消本次</button>
+        </div>
       </div>
       <div class="subhead"><h2 id="peerTitle">配对设备</h2><span id="scanStatus"></span></div>
       <div class="glass card list" id="peers"></div>

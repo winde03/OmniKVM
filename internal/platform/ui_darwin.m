@@ -17,6 +17,11 @@ bool omniSecondInstance(void) {
     }
 }
 
+void omniQuitForUpdate(void) {
+    // Let the normal termination handler release input and close the transport.
+    dispatch_async(dispatch_get_main_queue(), ^{ [NSApp terminate:nil]; });
+}
+
 static void omniActivate(void) {
     if (@available(macOS 14.0, *)) [NSApp activate];
     else [NSApp activateIgnoringOtherApps:YES];

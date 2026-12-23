@@ -16,12 +16,14 @@ import (
 	"omnikvm/internal/drop"
 	"omnikvm/internal/layout"
 	"omnikvm/internal/link"
+	"omnikvm/internal/update"
 	"omnikvm/internal/wire"
 )
 
 // Native services are replaceable so fully paired sessions can be exercised
 // without observing or synthesizing input on the computer running the tests.
 type Native struct {
+	QuitForUpdate    func()
 	Window           WindowNative
 	Screens          func() []wire.Screen
 	InputStatus      func(host bool) wire.InputStatus
@@ -37,6 +39,9 @@ type Native struct {
 }
 
 type App struct {
+	updates            *updater
+	upgrading          bool // guarded by ops
+	transfers          int  // guarded by mu
 	windows            windowManager
 	pointerX, pointerY int
 	ops                sync.Mutex // serialize lifecycle and preference changes, never in hooks
@@ -92,13 +97,16 @@ func newApp(dir, folder string, device wire.Device, native Native, loopback bool
 		online: make(map[string]wire.Device), flags: make(map[string]int64),
 		clips: make(chan clipMessage, 4), quit: make(chan struct{}),
 	}
+	if !loopback && update.Version != "" && native.QuitForUpdate != nil {
+		a.updates = newUpdater(update.Version, !p.DisableUpdates, update.NewClient())
+	}
 	device.Screens = native.Screens()
 	factory := link.New
 	if loopback {
 		factory = link.NewLoopback
 	}
 	relay := &drop.Relay{Route: a.fileRoute, IsHost: a.isHost}
-	node, err := factory(dir, device, link.Hooks{Online: a.onConnect, Offline: a.onDisconnect, Receive: a.receive, Bulk: relay.Bulk, Window: a.acceptWindow})
+	node, err := factory(dir, device, link.Hooks{Online: a.onConnect, Offline: a.onDisconnect, Receive: a.receive, Bulk: a.trackBulk(relay.Bulk), Window: a.acceptWindow})
 	if err != nil {
 		return nil, err
 	}
@@ -124,6 +132,16 @@ func (a *App) Capture(e wire.Event) bool { return a.router.capture(e) }
 func (a *App) Close() {
 	a.closeOnce.Do(func() {
 		close(a.quit)
+		var done chan struct{}
+		a.mu.Lock()
+		if a.updates != nil {
+			a.updates.cancelLocked()
+			done = a.updates.installDone
+		}
+		a.mu.Unlock()
+		if done != nil {
+			<-done
+		}
 		a.ops.Lock()
 		defer a.ops.Unlock()
 		a.stop()
@@ -141,7 +159,8 @@ func (a *App) Resume() {
 		return
 	default:
 	}
-	if a.running || a.prefs.Paused || a.prefs.Role == "" {
+	a.scheduleUpdates()
+	if a.upgrading || a.running || a.prefs.Paused || a.prefs.Role == "" {
 		return
 	}
 	if err := a.start(a.prefs.Role); err != nil {
@@ -532,7 +551,12 @@ func (a *App) act(v action) error {
 		return errors.New("程序正在关闭")
 	default:
 	}
+	if a.upgrading {
+		return errors.New("正在安装更新")
+	}
 	switch v.Action {
+	case "update-auto", "update-check", "update-install", "update-cancel":
+		return a.updateAction(v)
 	case "start":
 		return a.start(v.Role)
 	case "stop":

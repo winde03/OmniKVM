@@ -10,10 +10,11 @@ import (
 
 type preferences struct {
 	// Older versions saved the last role but had no separate stop flag.
-	Paused    bool                        `json:"paused"`
-	Role      string                      `json:"role"`
-	Settings  Settings                    `json:"settings"`
-	Positions map[string]layout.Placement `json:"positions"`
+	DisableUpdates bool                        `json:"disableUpdates,omitempty"`
+	Paused         bool                        `json:"paused"`
+	Role           string                      `json:"role"`
+	Settings       Settings                    `json:"settings"`
+	Positions      map[string]layout.Placement `json:"positions"`
 }
 
 func readConfig(dir string) (preferences, error) {

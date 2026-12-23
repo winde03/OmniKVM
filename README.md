@@ -2,26 +2,32 @@
   <img src="docs/images/icon.png" width="88" height="88" alt="">
   <h1>OmniKVM</h1>
   <p><strong>一套键鼠控制 Mac 和 Windows，还能把 Windows 窗口拖到 Mac 上操作。</strong></p>
-  <p>0.3.3 预览版 · macOS 12+ · Windows x64 · <a href="LICENSE">MIT</a></p>
-  <p><a href="https://github.com/winde03/OmniKVM/releases/tag/v0.3.3">下载预览版</a> · <a href="OmniKVM-安装指南.md">安装与配对</a> · <a href="#快速开始">快速开始</a> · <a href="docs/DEVELOPMENT.md">构建与开发</a> · <a href="README.en.md">English</a></p>
+  <p>0.3.4 预览版 · macOS 12+ · Windows x64 · <a href="LICENSE">MIT</a></p>
+  <p><a href="https://github.com/winde03/OmniKVM/releases/tag/v0.3.4">下载预览版</a> · <a href="OmniKVM-安装指南.md">安装与配对</a> · <a href="#快速开始">快速开始</a> · <a href="docs/DEVELOPMENT.md">构建与开发</a> · <a href="README.en.md">English</a></p>
 </div>
 
 ![在 Windows 拖动记事本到屏幕边缘，在 Mac 浮窗输入会议地点，再关闭浮窗。Windows 原窗口保留输入的文字。](docs/images/window-drag.gif)
 
 *操作示意动画。程序和文件始终在 Windows 上，Mac 显示所选窗口的内容，并将鼠标操作和已确认的文字传回去。*
 
-## 下载 0.3.3 预览版
+## 下载 0.3.4 预览版
 
 | 平台 | 下载 | 使用方式 |
 | --- | --- | --- |
-| macOS 12 及以上，Apple Silicon 或 Intel | [OmniKVM.pkg](https://github.com/winde03/OmniKVM/releases/download/v0.3.3/OmniKVM.pkg) | 双击安装，从「应用程序」启动 |
-| Windows x64 | [OmniKVM.exe](https://github.com/winde03/OmniKVM/releases/download/v0.3.3/OmniKVM.exe) | 便携版，先从托盘退出旧版，再运行新程序 |
+| macOS 12 及以上，Apple Silicon 或 Intel | [OmniKVM.pkg](https://github.com/winde03/OmniKVM/releases/download/v0.3.4/OmniKVM.pkg) | 双击安装，从「应用程序」启动 |
+| Windows x64 | [OmniKVM.exe](https://github.com/winde03/OmniKVM/releases/download/v0.3.4/OmniKVM.exe) | 便携版，先从托盘退出旧版，再运行新程序 |
 
-**签名说明**　Mac 应用使用临时签名，安装包未签名、未公证。Windows 程序没有发布者签名。安装前可核对[发布说明与 SHA-256 校验值](https://github.com/winde03/OmniKVM/releases/tag/v0.3.3)。Mac 升级后可能需要重新授予控制权限。
+**签名说明**　Mac 应用使用临时签名，安装包未签名、未公证。Windows 程序没有发布者签名。安装前可核对[发布说明与 SHA-256 校验值](https://github.com/winde03/OmniKVM/releases/tag/v0.3.4)。Mac 升级后可能需要重新授予控制权限。
+
+### 自动更新
+
+从 0.3.3 或更早版本升级时，请先手动安装一次上面的两个文件。从 0.3.4 起，两端会分别在启动后和每 6 小时从本仓库检查新版，包括预览版。打开 **「设备」→「软件更新」** 可以查看版本、下载进度，或改成手动检查。
+
+下载完成后，OmniKVM 会等键鼠回到主机、所有浮窗关闭、文件传输结束，再倒计时 10 秒安装并重启。下载和等待期间可以点「取消本次」。Mac 可能要求管理员确认。Windows 请将便携程序放在可写目录。详见[更新说明](OmniKVM-安装指南.md#自动更新)。
 
 ## 快速开始
 
-两台电脑接入同一个可信局域网。普通键鼠共享可以任选一台做主机。要使用上面的窗口拖动功能，两端都使用 **0.3.3**，由 **Mac 做主机、Windows 做从控**。
+两台电脑接入同一个可信局域网。普通键鼠共享可以任选一台做主机。要使用上面的窗口拖动功能，两端都使用 **0.3.4**，由 **Mac 做主机、Windows 做从控**。
 
 1. **配对。** 在 Mac 选择「主机」，按提示授予键鼠控制权限。在 Windows 选择「从控」，找到 Mac 后请求配对。核对两端的 8 位配对码，在两端确认。
 2. **摆放屏幕。** 在 Mac 的「屏幕」页，按桌上显示器的相对位置拖动屏幕。把鼠标移过两台电脑相接的边缘，确认能往返。
@@ -34,7 +40,7 @@
 
 ## 三个使用场景
 
-以下图片由 OmniKVM 的界面配合示例数据渲染。设备名、地址、延迟和帧率均为示例。
+以下图片由 OmniKVM 的界面配合示例数据渲染。设备名、地址、延迟、帧率和更新进度均为示例。
 
 ### 三块 Mac 屏幕，上方再放一块 Windows 屏幕
 
@@ -94,7 +100,7 @@ go test -race ./...
 bash scripts/build.sh all
 ```
 
-产物在 `dist/OmniKVM-0.3.3/` 下。`OmniKVM.pkg` 支持 Apple Silicon 和 Intel，`OmniKVM.exe` 是 Windows x64 便携程序。默认构建的 Mac 应用使用临时签名，安装包未公证，Windows 程序无发布者签名。
+产物在 `dist/OmniKVM-0.3.4/` 下。`OmniKVM.pkg` 支持 Apple Silicon 和 Intel，`OmniKVM.exe` 是 Windows x64 便携程序。默认构建的 Mac 应用使用临时签名，安装包未公证，Windows 程序无发布者签名。
 
 有关单平台构建、签名、测试和模块分工，请看[开发说明](docs/DEVELOPMENT.md)。报告问题时，请附两端系统与应用版本、屏幕布局和复现步骤。请勿上传私钥、配对文件、验证码或含私人内容的截图。
 

@@ -14,6 +14,7 @@ import (
 
 	"omnikvm/internal/desk"
 	"omnikvm/internal/platform"
+	"omnikvm/internal/update"
 	"omnikvm/internal/wire"
 )
 
@@ -30,6 +31,9 @@ func main() {
 func run() error {
 	if len(os.Args) == 2 && os.Args[1] == "--check-displays" {
 		return json.NewEncoder(os.Stdout).Encode(platform.Screens())
+	}
+	if err := update.PrepareLaunch(); err != nil {
+		return err
 	}
 	if platform.SecondInstance() {
 		return nil
@@ -48,7 +52,8 @@ func run() error {
 		name = runtime.GOOS
 	}
 	app, err := desk.New(filepath.Join(dir, "OmniKVM"), filepath.Join(home, "Downloads", "OmniKVM"), wire.Device{Name: name, OS: runtime.GOOS}, desk.Native{
-		Window: windowNative(), Screens: platform.Screens, InputStatus: platform.InputStatus, Request: platform.RequestAccess,
+		QuitForUpdate: platform.QuitForUpdate,
+		Window:        windowNative(), Screens: platform.Screens, InputStatus: platform.InputStatus, Request: platform.RequestAccess,
 		Enable: platform.Enable, Remote: platform.Remote,
 		IdleCursor: platform.IdleCursor, Inject: platform.Inject,
 		ClipboardVersion: platform.ClipboardVersion, ReadText: platform.ReadText,

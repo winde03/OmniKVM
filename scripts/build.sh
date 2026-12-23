@@ -23,7 +23,7 @@ mac() (
   cp build/OmniKVM.icns "$app/Contents/Resources/"
   for arch in arm64 amd64; do
     echo "Building macOS $arch..."
-    CGO_ENABLED=1 GOOS=darwin GOARCH="$arch" go build -trimpath -ldflags="-s -w" -o "$dir/omni-$arch" .
+    CGO_ENABLED=1 GOOS=darwin GOARCH="$arch" go build -trimpath -ldflags="-s -w -X omnikvm/internal/update.Version=$version" -o "$dir/omni-$arch" .
   done
   lipo -create "$dir/omni-arm64" "$dir/omni-amd64" -output "$app/Contents/MacOS/OmniKVM"
   if [[ -z "${MAC_SIGN_IDENTITY+x}" ]]; then
@@ -66,7 +66,7 @@ win() (
   echo "Building Windows x64 portable..."
   trap 'rm -f "$syso"' EXIT
   python3 scripts/winres.py amd64 build/OmniKVM.iconset "$syso"
-  go build -trimpath -ldflags="-s -w -H=windowsgui" -o "$out/OmniKVM.exe" .
+  go build -trimpath -ldflags="-s -w -X omnikvm/internal/update.Version=$version -H=windowsgui" -o "$out/OmniKVM.exe" .
 )
 
 case "${1:-all}" in

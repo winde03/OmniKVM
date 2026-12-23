@@ -15,3 +15,6 @@ options.json
 .env.*
 !.env.example
 node_modules/
+
+# Offline release signing material
+/.omnikvm-release/

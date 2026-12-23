@@ -27,6 +27,8 @@ var macCallbacks atomic.Pointer[callbacks]
 
 func SecondInstance() bool { return bool(C.omniSecondInstance()) }
 
+func QuitForUpdate() { C.omniQuitForUpdate() }
+
 func ShowError(message string) {
 	s := C.CString(message)
 	defer C.free(unsafe.Pointer(s))

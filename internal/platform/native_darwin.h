@@ -29,6 +29,7 @@ void omniSuspend(unsigned int reason, bool on);
 bool omniSuspended(void);
 bool omniUnlocked(void);
 bool omniSecondInstance(void);
+void omniQuitForUpdate(void);
 void omniShowError(const char *message);
 void omniRun(const char *url);
 unsigned long long omniClipboardVersion(void);
