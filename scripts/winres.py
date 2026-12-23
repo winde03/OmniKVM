@@ -14,7 +14,7 @@ RT_ICON, RT_GROUP_ICON, RT_MANIFEST = 3, 14, 24
 LANG_NEUTRAL = 0
 MANIFEST = b"""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
-  <assemblyIdentity type="win32" name="OmniKVM" version="0.3.2.0" processorArchitecture="*"/>
+  <assemblyIdentity type="win32" name="OmniKVM" version="0.3.3.0" processorArchitecture="*"/>
   <description>OmniKVM</description>
   <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3">
     <security>

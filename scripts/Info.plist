@@ -7,8 +7,8 @@
  <key>CFBundleIdentifier</key><string>cn.omnikvm.desktop</string>
  <key>CFBundleIconFile</key><string>OmniKVM.icns</string>
  <key>CFBundleExecutable</key><string>OmniKVM</string>
- <key>CFBundleVersion</key><string>10</string>
- <key>CFBundleShortVersionString</key><string>0.3.2</string>
+ <key>CFBundleVersion</key><string>11</string>
+ <key>CFBundleShortVersionString</key><string>0.3.3</string>
  <key>CFBundlePackageType</key><string>APPL</string>
  <key>CFBundleDevelopmentRegion</key><string>zh_CN</string>
  <key>LSMinimumSystemVersion</key><string>12.0</string>

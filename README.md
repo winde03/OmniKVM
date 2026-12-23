@@ -2,26 +2,26 @@
   <img src="docs/images/icon.png" width="88" height="88" alt="">
   <h1>OmniKVM</h1>
   <p><strong>一套键鼠控制 Mac 和 Windows，还能把 Windows 窗口拖到 Mac 上操作。</strong></p>
-  <p>0.3.2 预览版 · macOS 12+ · Windows x64 · <a href="LICENSE">MIT</a></p>
-  <p><a href="https://github.com/winde03/OmniKVM/releases/tag/v0.3.2">下载预览版</a> · <a href="OmniKVM-安装指南.md">安装与配对</a> · <a href="#快速开始">快速开始</a> · <a href="docs/DEVELOPMENT.md">构建与开发</a> · <a href="README.en.md">English</a></p>
+  <p>0.3.3 预览版 · macOS 12+ · Windows x64 · <a href="LICENSE">MIT</a></p>
+  <p><a href="https://github.com/winde03/OmniKVM/releases/tag/v0.3.3">下载预览版</a> · <a href="OmniKVM-安装指南.md">安装与配对</a> · <a href="#快速开始">快速开始</a> · <a href="docs/DEVELOPMENT.md">构建与开发</a> · <a href="README.en.md">English</a></p>
 </div>
 
 ![在 Windows 拖动记事本到屏幕边缘，在 Mac 浮窗输入会议地点，再关闭浮窗。Windows 原窗口保留输入的文字。](docs/images/window-drag.gif)
 
 *操作示意动画。程序和文件始终在 Windows 上，Mac 显示所选窗口的内容，并将鼠标操作和已确认的文字传回去。*
 
-## 下载 0.3.2 预览版
+## 下载 0.3.3 预览版
 
 | 平台 | 下载 | 使用方式 |
 | --- | --- | --- |
-| macOS 12 及以上，Apple Silicon 或 Intel | [OmniKVM.pkg](https://github.com/winde03/OmniKVM/releases/download/v0.3.2/OmniKVM.pkg) | 双击安装，从「应用程序」启动 |
-| Windows x64 | [OmniKVM.exe](https://github.com/winde03/OmniKVM/releases/download/v0.3.2/OmniKVM.exe) | 便携版，先从托盘退出旧版，再运行新程序 |
+| macOS 12 及以上，Apple Silicon 或 Intel | [OmniKVM.pkg](https://github.com/winde03/OmniKVM/releases/download/v0.3.3/OmniKVM.pkg) | 双击安装，从「应用程序」启动 |
+| Windows x64 | [OmniKVM.exe](https://github.com/winde03/OmniKVM/releases/download/v0.3.3/OmniKVM.exe) | 便携版，先从托盘退出旧版，再运行新程序 |
 
-**签名说明**　Mac 应用使用临时签名，安装包未签名、未公证。Windows 程序没有发布者签名。安装前可核对[发布说明与 SHA-256 校验值](https://github.com/winde03/OmniKVM/releases/tag/v0.3.2)。Mac 升级后可能需要重新授予控制权限。
+**签名说明**　Mac 应用使用临时签名，安装包未签名、未公证。Windows 程序没有发布者签名。安装前可核对[发布说明与 SHA-256 校验值](https://github.com/winde03/OmniKVM/releases/tag/v0.3.3)。Mac 升级后可能需要重新授予控制权限。
 
 ## 快速开始
 
-两台电脑接入同一个可信局域网。普通键鼠共享可以任选一台做主机。要使用上面的窗口拖动功能，两端都使用 **0.3.2**，由 **Mac 做主机、Windows 做从控**。
+两台电脑接入同一个可信局域网。普通键鼠共享可以任选一台做主机。要使用上面的窗口拖动功能，两端都使用 **0.3.3**，由 **Mac 做主机、Windows 做从控**。
 
 1. **配对。** 在 Mac 选择「主机」，按提示授予键鼠控制权限。在 Windows 选择「从控」，找到 Mac 后请求配对。核对两端的 8 位配对码，在两端确认。
 2. **摆放屏幕。** 在 Mac 的「屏幕」页，按桌上显示器的相对位置拖动屏幕。把鼠标移过两台电脑相接的边缘，确认能往返。
@@ -34,7 +34,7 @@
 
 ## 三个使用场景
 
-以下图片由 OmniKVM 的界面配合示例数据渲染。设备名、地址和延迟只用于演示。
+以下图片由 OmniKVM 的界面配合示例数据渲染。设备名、地址、延迟和帧率均为示例。
 
 ### 三块 Mac 屏幕，上方再放一块 Windows 屏幕
 
@@ -42,11 +42,21 @@
 
 [![一块 Windows 横屏在上，三块 Mac 屏幕在下，左侧为竖屏](docs/images/layout.png)](docs/images/layout.png)
 
-### 同时打开记事本和聊天窗口
+### 让游戏更流畅，保留记事本的文字细节
 
 重复拖入其他 Windows 窗口，Mac 上最多同时显示 **4 个独立浮窗**。点击哪个浮窗，就尝试激活对应的 Windows 窗口。被遮住的浮窗可以在「设备」页点「显示」找回。
 
-[![设备页列出正在共享的两个 Windows 窗口，每个窗口都有独立的显示和停止共享按钮](docs/images/windows.png)](docs/images/windows.png)
+在 Mac 的 **「设备」→「Windows 浮窗」** 中，可以为每个窗口单独选择画面模式。共享游戏时，建议在 Windows 使用窗口化或无边框窗口，保持游戏在前台，再为它选择 **「游戏流畅」**。
+
+| 模式 | 适用场景 | Windows 前台 / 后台 |
+| --- | --- | --- |
+| 自动（默认） | 画面快速变化时提高帧率，静止后恢复清晰细节 | 动态时目标 60 / 最高 6 FPS |
+| 游戏流畅 | 优先传新画面，必要时降低分辨率与画质 | 目标 60 / 最高 30 FPS |
+| 清晰 | 文档、聊天和代码，优先无损传输 | 最高 30 / 最高 6 FPS |
+
+「接收 FPS」统计 Mac 最近一秒收到的画面数。静止时约为 1，游戏本身的渲染帧率请在游戏内查看。实际流畅度取决于 Windows 抓屏、编码、网络和 Mac 显示性能。
+
+[![设备页示例，记事本选择自动，赛车游戏选择游戏流畅，两者分别显示接收帧率](docs/images/windows.png)](docs/images/windows.png)
 
 | 想做什么 | 操作 |
 | --- | --- |
@@ -68,8 +78,8 @@
 
 - **权限与连接**　键鼠、文件和窗口画面通过局域网传输。初次配对需双方确认。已配对设备能自动重连，窗口共享需在每次连接后重新允许。已选中的窗口切到后台后，内容仍可能在 Mac 上显示。
 - **输入焦点**　Windows 可能拒绝切换前台窗口。遇到提示时，在 Windows 将目标窗口切到前台，再在 Mac 点击输入框。未送达的文字不会自动重发。聊天时请先核对收件人。
-- **画面范围**　仅传所选窗口的内容区域，无声音。独立菜单、弹窗、管理员窗口、受保护内容及部分硬件加速界面可能无法显示或操作。前台最高 30 帧/秒，后台最高 6 帧/秒，实际表现取决于设备、应用及网络。
-- **测试范围**　已覆盖模拟双机、跨屏回切、多窗口焦点和独立关闭。真实 Windows 桌面、QQ 输入法和不同硬件组合仍需实机验证。
+- **画面范围**　仅传所选窗口的内容区域，无声音。独立菜单、弹窗、管理员窗口、受保护内容及部分硬件加速界面可能无法显示或操作。独占全屏游戏建议切到窗口模式再试。
+- **测试范围**　已覆盖模拟双机、跨屏回切、多窗口焦点和独立关闭。真实 Windows 桌面、游戏帧率和 QQ 输入法仍需实机验证。
 
 找不到设备、Mac 已授权仍提示未生效，或需要调整跨屏路径，请查阅[安装与故障排查指南](OmniKVM-安装指南.md)。
 
@@ -84,7 +94,7 @@ go test -race ./...
 bash scripts/build.sh all
 ```
 
-产物在 `dist/OmniKVM-0.3.2/` 下。`OmniKVM.pkg` 支持 Apple Silicon 和 Intel，`OmniKVM.exe` 是 Windows x64 便携程序。默认构建的 Mac 应用使用临时签名，安装包未公证，Windows 程序无发布者签名。
+产物在 `dist/OmniKVM-0.3.3/` 下。`OmniKVM.pkg` 支持 Apple Silicon 和 Intel，`OmniKVM.exe` 是 Windows x64 便携程序。默认构建的 Mac 应用使用临时签名，安装包未公证，Windows 程序无发布者签名。
 
 有关单平台构建、签名、测试和模块分工，请看[开发说明](docs/DEVELOPMENT.md)。报告问题时，请附两端系统与应用版本、屏幕布局和复现步骤。请勿上传私钥、配对文件、验证码或含私人内容的截图。
 

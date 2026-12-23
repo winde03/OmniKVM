@@ -45,8 +45,6 @@ func (a *App) streamWindow(s *windowSession) {
 	if window.WriteHello(c, window.Hello{Serial: s.serial, Title: title}) != nil {
 		return
 	}
-	// At most one unacknowledged picture, including inside the TCP
-	// buffers. Input and releases continue flowing during a slow frame.
 	ack := make(chan struct{}, 1)
 	go a.receiveWindowInputs(s, c, ack)
 	tick := time.NewTimer(time.Hour)
@@ -54,51 +52,94 @@ func (a *App) streamWindow(s *windowSession) {
 	defer tick.Stop()
 	probe, _ := s.source.(interface{ Closed() bool })
 	priority, _ := s.source.(interface{ Foreground() bool })
+	config, _ := s.source.(interface{ SetStreamProfile(window.Profile) })
 	var prev window.Frame
 	var sent time.Time
+	var budget motionBudget
+	var captureCost, period time.Duration
+	finished := make(chan flight, 1)
+	pending := false
+	// A finished send always has a slot for its result, including if this
+	// session closes mid-capture. No input or frame locks are held here.
+	finish := func() bool {
+		if !pending {
+			return true
+		}
+		select {
+		case <-s.done:
+			return false
+		case result := <-finished:
+			pending = false
+			if result.err != nil {
+				if errors.Is(result.err, errFrameAck) {
+					a.finishWindow(s, result.err.Error())
+				}
+				return false
+			}
+			if prev.Motion {
+				budget.observe(max(captureCost, result.duration), period)
+			}
+			return true
+		}
+	}
 	for {
 		if probe != nil && probe.Closed() {
 			return
 		}
-		// Favor the window being used and keep other live previews
-		// moving without four full-rate encoders competing for the LAN.
-		period := time.Second / 30
-		if s.multi && priority != nil && !priority.Foreground() {
-			period = time.Second / 6
+		// Keep the original synchronous behavior for text and older peers.
+		// For games, consume a completed ACK now if available, otherwise
+		// prepare one more image while the prior frame is on the wire.
+		if pending && (!prev.Motion || len(finished) > 0) && !finish() {
+			return
 		}
-		tick.Reset(period)
+		a.mu.Lock()
+		mode, live := s.mode, a.windows.live(s)
+		a.mu.Unlock()
+		if !live {
+			return
+		}
+		foreground := !s.multi || priority == nil || priority.Foreground()
+		if config != nil {
+			config.SetStreamProfile(budget.profile(mode))
+		}
+		started := time.Now()
 		f, err := a.nextFrame(s)
+		captured := time.Now()
+		if !finish() {
+			return
+		}
 		if err != nil {
-			// Do not retain the last image or accept further input.
 			f = window.Frame{Status: window.Caption(err.Error())}
 			c.SetWriteDeadline(time.Now().Add(time.Second))
 			_ = window.WriteFrame(c, f)
 			a.finishWindow(s, f.Status)
 			return
 		}
-		// A zero frame was superseded during capture. Skip it without
-		// overwriting the visible picture or sending a false pause.
+		a.mu.Lock()
+		current := a.windows.live(s) && s.mode == mode && (f.Revision == 0 || f.Revision == s.revision)
+		a.mu.Unlock()
+		// Discard stale work after congestion or a mid-capture mode change.
+		// A status/blank must still be sent promptly.
+		if !current || f.Motion && time.Since(captured) > 50*time.Millisecond {
+			continue
+		}
 		changed := f.Revision != prev.Revision || f.Status != prev.Status || f.Hint != prev.Hint || !bytes.Equal(f.Image, prev.Image)
+		wait := capturePeriod(mode, f.Motion, foreground)
 		if (f.Status != "" || len(f.Image) > 0) && (changed || time.Since(sent) > time.Second) {
-			c.SetWriteDeadline(time.Now().Add(3 * time.Second))
-			if window.WriteFrame(c, f) != nil {
-				return
-			}
+			prev = f
+			captureCost = captured.Sub(started)
+			period = wait
+			sent = time.Now()
+			pending = true
+			go deliverFrame(c, f, ack, s.done, finished)
+		}
+		if left := wait - time.Since(started); left > 0 {
+			tick.Reset(left)
 			select {
 			case <-s.done:
 				return
-			case <-ack:
-			case <-time.After(3 * time.Second):
-				a.finishWindow(s, "Mac 接收画面超时，浮窗已关闭。")
-				return
+			case <-tick.C:
 			}
-			prev = f
-			sent = time.Now()
-		}
-		select {
-		case <-s.done:
-			return
-		case <-tick.C:
 		}
 	}
 }
@@ -365,6 +406,9 @@ func (a *App) acceptWindow(id string, c net.Conn) {
 			return
 		}
 		lastStatus = f.Status
+		if len(f.Image) > 0 {
+			s.frames.add(time.Now())
+		}
 		s.view.Present(f)
 		if !send(window.Input{Kind: "ack"}) {
 			return

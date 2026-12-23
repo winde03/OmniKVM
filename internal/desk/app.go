@@ -73,6 +73,7 @@ const (
 	windowFlag
 	allowWindowFlag
 	multiWindowFlag
+	motionWindowFlag
 )
 
 func New(dir, folder string, device wire.Device, native Native) (*App, error) {
@@ -233,7 +234,7 @@ func (a *App) status(id string) {
 		flags |= readyFlag
 	}
 	if a.canWindow(id) {
-		flags |= windowFlag | multiWindowFlag
+		flags |= windowFlag | multiWindowFlag | motionWindowFlag
 		if a.windows.allowed == id {
 			flags |= allowWindowFlag
 		}
@@ -325,10 +326,10 @@ func (a *App) receive(id string, m wire.Message) {
 		a.acceptView(id, m)
 	case "roster":
 		a.acceptRoster(id, m.Text)
-	case "window-drop", "window-pick", "window-ready", "window-full", "window-accept", "window-reject", "window-detach":
+	case "window-drop", "window-pick", "window-ready", "window-full", "window-accept", "window-reject", "window-detach", "window-mode":
 		a.windowMessage(id, m)
 	case "status":
-		flags := m.Size & (clipFlag | readyFlag | windowFlag | allowWindowFlag | multiWindowFlag)
+		flags := m.Size & (clipFlag | readyFlag | windowFlag | allowWindowFlag | multiWindowFlag | motionWindowFlag)
 		good := a.canWindow(id) && flags&(readyFlag|windowFlag) == readyFlag|windowFlag
 		allow := good && a.prefs.Role == "host" && flags&allowWindowFlag != 0
 		a.router.allowWindow(id, allow)
@@ -480,6 +481,7 @@ func (a *App) refreshLocked() {
 
 type action struct {
 	Action  string `json:"action"`
+	Mode    string `json:"mode"`
 	Role    string `json:"role"`
 	ID      string `json:"id"`
 	Code    string `json:"code"`
@@ -548,6 +550,8 @@ func (a *App) act(v action) error {
 		return a.setWindowAllowed(v.Value, v.ID, v.Code)
 	case "window-stop":
 		return a.stopWindows(v.ID)
+	case "window-mode":
+		return a.setWindowMode(v.ID, v.Mode)
 	case "window-raise":
 		return a.raiseWindow(v.ID)
 	case "connect":

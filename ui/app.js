@@ -540,6 +540,19 @@ function sameWindowConsent(peer,w) {
   return windowConsent && peer && windowConsent.id===peer.id && windowConsent.grant===w.grant &&
     windowConsent.multi===w.multi && windowConsent.limit===w.limit;
 }
+const windowModes = ['auto','smooth','sharp'];
+$('#windowSessions').onchange=e=>{
+  const select=e.target;
+  if (!select.matches('select.windowMode') || state?.role!=='host' || !windowPeer() || !state.window.active) return;
+  const id=select.dataset.id, mode=select.value;
+  const session=id && state.window.sessions?.find(s=>s.id===id);
+  if (!windowModes.includes(session?.mode) || mode===session.mode) return;
+  if (busy || !windowModes.includes(mode)) {
+    select.value=session.mode;
+    return;
+  }
+  action('window-mode',{id,mode});
+};
 function renderWindowSharing() {
   const peer=windowPeer(), w=state.window;
   const source=state.role==='client';
@@ -568,13 +581,29 @@ function renderWindowSharing() {
   $('#windowSession').hidden=!title;
   $('#stopAllWindows').hidden=count<2;
   $('#windowSessions').hidden=!count;
-  html('#windowSessions',sessions.map(({id,title},index)=>{
+  // Keep changing FPS and selected values out of the markup cache. Polls
+  // must not recreate a native select while the user has its menu open.
+  html('#windowSessions',sessions.map(({id,title,mode},index)=>{
     const label=esc(safe(title) || 'Windows 窗口');
     const name='第 '+(index+1)+' 个窗口「'+label+'」';
+    const quality=!source && windowModes.includes(mode) ?
+      '<span class="windowFPS"></span><select class="windowMode" data-id="'+esc(id)+'" aria-label="'+name+'的画面模式" aria-describedby="windowModeHelp">'+
+      '<option value="auto" title="画面快速变化时前台目标 60 FPS，后台最高 6 FPS">自动</option>'+
+      '<option value="smooth" title="前台目标 60 FPS，后台最高 30 FPS">游戏流畅</option>'+
+      '<option value="sharp" title="前台最高 30 FPS，后台最高 6 FPS">清晰</option></select>' : '';
     const raise=source?'':button('window-raise','显示',id,'ghost','aria-label="显示'+name+'"');
     const stop=button('window-stop','停止共享',id,'','aria-label="停止共享'+name+'"');
-    return '<div class="row" role="listitem"><i>'+icon('window')+'</i><div class="grow"><strong dir="auto" title="'+label+'">'+label+'</strong></div>'+raise+stop+'</div>';
+    return '<div class="row" role="listitem"><i>'+icon('window')+'</i><div class="grow"><strong dir="auto" title="'+label+'">'+label+'</strong></div>'+quality+raise+stop+'</div>';
   }).join(''));
+  const modes=$$('#windowSessions .windowMode');
+  $('#windowModeHelp').hidden=!modes.length;
+  modes.forEach(select=>{
+    const session=sessions.find(s=>s.id===select.dataset.id);
+    if (!session) return;
+    if (select.value!==session.mode) select.value=session.mode;
+    const fps=Number.isFinite(session.fps) && session.fps>=0 ? Math.round(session.fps) : '—';
+    select.previousElementSibling.textContent='接收 '+fps+' FPS';
+  });
   toggle.hidden=!peer || !source || !w.supported;
   toggle.disabled=!canAllow && !w?.allowed;
   toggle.setAttribute('aria-checked', String(!!peer && source && !!w.allowed));

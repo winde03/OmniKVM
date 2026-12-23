@@ -27,8 +27,10 @@ type WindowNative struct {
 }
 
 type windowEntry struct {
-	ID    string `json:"id"`
-	Title string `json:"title"`
+	Mode  window.Mode `json:"mode,omitempty"`
+	FPS   *int        `json:"fps,omitempty"`
+	ID    string      `json:"id"`
+	Title string      `json:"title"`
 }
 
 type windowStatus struct {
@@ -58,6 +60,8 @@ type windowManager struct {
 }
 
 type windowSession struct {
+	mode                              window.Mode // protected by App.mu
+	frames                            receivedFrames
 	peer, panelID                     string
 	serial                            int64
 	x, y                              int
@@ -133,7 +137,12 @@ func (a *App) windowInfo() *windowStatus {
 	for _, serial := range serials {
 		s := a.windows.sessions[serial]
 		st.Active, st.Title = true, s.title
-		st.Sessions = append(st.Sessions, windowEntry{s.panelID, s.title})
+		entry := windowEntry{ID: s.panelID, Title: s.title}
+		if s.mode.Valid() && s.view != nil {
+			fps := s.frames.count(time.Now())
+			entry.Mode, entry.FPS = s.mode, &fps
+		}
+		st.Sessions = append(st.Sessions, entry)
 	}
 	return st
 }
@@ -348,6 +357,9 @@ func (a *App) windowMessage(id string, m wire.Message) {
 			return
 		}
 		s := &windowSession{peer: id, serial: m.Size, x: x, y: y, multi: multi}
+		if multi && a.flags[id]&motionWindowFlag != 0 {
+			s.mode = window.Auto
+		}
 		if !a.startWindow(s) {
 			a.node.Send(id, wire.Message{Type: "window-reject", Size: m.Size})
 			return
@@ -361,6 +373,12 @@ func (a *App) windowMessage(id string, m wire.Message) {
 		return
 	}
 	switch m.Type {
+	case "window-mode":
+		s := w.find(id, m.Size)
+		mode := window.Mode(m.Text)
+		if s != nil && s.source != nil && s.conn != nil && s.mode.Valid() && mode.Valid() && multi && a.flags[id]&motionWindowFlag != 0 {
+			s.mode = mode
+		}
 	case "window-detach":
 		if s := w.find(id, m.Size); s != nil && s.multi && s.source != nil {
 			a.endWindow(s, "")
@@ -412,6 +430,9 @@ func (a *App) windowMessage(id string, m wire.Message) {
 			return
 		}
 		s.lossless = m.Text == "png-v1"
+		if multi && s.lossless && a.flags[id]&motionWindowFlag != 0 {
+			s.mode = window.Auto
+		}
 		if src, ok := s.source.(interface{ SetMulti(bool) }); ok {
 			src.SetMulti(s.multi)
 		}

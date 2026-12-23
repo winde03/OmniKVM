@@ -18,6 +18,11 @@ async function run(source) {
       const req=JSON.parse(opts.body);
       writes.push(req);
       if(req.action==='window-allow')model.allowed=req.value;
+      if(req.action==='window-mode') {
+        const target=model.sessions.find(s=>s.id===req.id);
+        if (req.mode==='sharp') return {ok:false,json:async()=>({error:'无法切换模式'})};
+        target.mode=req.mode;
+      }
       if(req.action==='window-stop'){
         model.sessions=req.id?model.sessions.filter(s=>s.id!==req.id):[];
         model.active=!!model.sessions.length;
@@ -64,6 +69,50 @@ async function run(source) {
     assert.equal(w.document.activeElement,row);
     pass('four independent entries, duplicate titles, safe markup, stable focus');
     assert.equal(all(raise).length,source?0:4);
+    const mode='#windowSessions .windowMode';
+    assert(!q(mode) && q('#windowModeHelp').hidden);
+    pass('no controls on legacy connections');
+    Object.assign(model.sessions[0],{mode:'auto',fps:1});
+    Object.assign(model.sessions[1],{mode:'smooth',fps:58});
+    Object.assign(model.sessions[2],{mode:'invalid',fps:5});
+    await w.update();
+    if (source) {
+      assert(!q(mode) && !q('#windowSessions .windowFPS') && q('#windowModeHelp').hidden);
+      pass('Windows cannot change the Mac viewing mode');
+    } else {
+      assert.deepEqual(all(mode).map(s=>s.value),['auto','smooth']);
+      assert.deepEqual(all('.windowFPS').map(x=>x.textContent),['接收 1 FPS','接收 58 FPS']);
+      assert(!q('#windowModeHelp').hidden);
+      assert.match(q('#windowModeHelp').textContent,/60 FPS.*接收.*1 FPS/);
+      const select=q(mode+'[data-id=two]');
+      assert.deepEqual([...select.options].map(o=>o.text),['自动','游戏流畅','清晰']);
+      select.focus();
+      model.sessions[1].fps=53;
+      await w.update();
+      assert.equal(w.document.activeElement,select);
+      assert.equal(select.previousElementSibling.textContent,'接收 53 FPS');
+      pass('per-window FPS refresh preserves mode selection and focus');
+      const change=async value=>{
+        select.value=value;
+        select.dispatchEvent(new w.Event('change',{bubbles:true}));
+        await flush();
+      };
+      await change('auto');
+      assert.deepEqual(writes.splice(0),[{action:'window-mode',id:'two',mode:'auto'}]);
+      assert.equal(q(mode+'[data-id=two]'),select);
+      await change('auto');await change('unknown');
+      assert.deepEqual(writes,[]);assert.equal(select.value,'auto');
+      await change('smooth');
+      assert.deepEqual(writes.splice(0),[{action:'window-mode',id:'two',mode:'smooth'}]);
+      assert.equal(model.sessions[0].mode,'auto');
+      await change('sharp');
+      assert.deepEqual(writes.splice(0),[{action:'window-mode',id:'two',mode:'sharp'}]);
+      assert.equal(select.value,'smooth');
+      assert.equal(q('#toast').textContent,'无法切换模式');
+      select.dataset.id='expired'; await change('auto');
+      assert.deepEqual(writes,[]);
+      pass('target exact window by ID, roll back rejected choice, reject invalid and stale events');
+    }
     if(!source){
       assert.equal(q(raise).textContent,'显示');
       await click(raise+'[data-id=two]');
@@ -85,6 +134,7 @@ async function run(source) {
     await click('#stopAllWindows');
     assert.deepEqual(writes.splice(0),[{action:'window-stop'}]);
     assert(model.allowed && q('#stopAllWindows').hidden && q('#windowSessions').hidden);
+    assert(q('#windowModeHelp').hidden && !q(mode));
     pass('stop all distinct from malformed or stale row ID');
     model.active=true;model.sessions=[{id:'only',title:'editor'}];await w.update();
     assert(!q('#windowSessions').hidden && q('#stopAllWindows').hidden);

@@ -2,9 +2,9 @@ package platform
 
 import (
 	"errors"
-	"hash/maphash"
-	"image"
 	"runtime"
+	"slices"
+	"sync"
 	"time"
 	"unsafe"
 
@@ -27,7 +27,6 @@ var (
 	// charged until that specific call relinquishes its own DC and bitmap.
 	printSlot       = make(chan struct{}, 2)
 	errCannotRender = errors.New("此窗口无法显示，请还原窗口或尝试普通桌面应用")
-	frameSeed       = maphash.MakeSeed()
 )
 
 type dibHeader struct {
@@ -39,9 +38,92 @@ type dibHeader struct {
 	used, important        uint32
 }
 
-type picture struct {
-	hash uint64
-	data []byte
+// Only deselected, cleared bitmaps are cached. A DC belongs to the thread
+// that created it and is never reused. A slot acquired before render owns
+// exactly one bitmap until PrintWindow returns, even if Capture times out.
+type captureBitmap struct {
+	bmp       uintptr
+	pixels    []byte
+	width     int
+	idleSince time.Time
+}
+
+const (
+	bitmapTTL     = time.Second
+	maxBlankPause = 8 * time.Second
+)
+
+var spareBitmaps struct {
+	sync.Mutex
+	idle    []captureBitmap
+	reaping bool
+}
+
+func takeBitmap(dc uintptr, w, h int) captureBitmap {
+	spareBitmaps.Lock()
+	if len(spareBitmaps.idle) > 0 {
+		// Prefer an exact match. Otherwise discard the oldest idle DIB
+		// before allocating its replacement to preserve the memory cap.
+		index := 0
+		for i, b := range spareBitmaps.idle {
+			if b.width == w && len(b.pixels) == 4*w*h {
+				index = i
+				break
+			}
+		}
+		b := spareBitmaps.idle[index]
+		spareBitmaps.idle = slices.Delete(spareBitmaps.idle, index, index+1)
+		spareBitmaps.Unlock()
+		if b.width == w && len(b.pixels) == 4*w*h {
+			return b
+		}
+		dropDIB.Call(b.bmp)
+	} else {
+		spareBitmaps.Unlock()
+	}
+	header := dibHeader{width: int32(w), height: -int32(h), planes: 1, bits: 32}
+	header.size = uint32(unsafe.Sizeof(header))
+	var ptr unsafe.Pointer
+	bmp, _, _ := makeDIB.Call(dc, uintptr(unsafe.Pointer(&header)), 0, uintptr(unsafe.Pointer(&ptr)), 0, 0)
+	if bmp == 0 {
+		return captureBitmap{}
+	}
+	if ptr == nil {
+		dropDIB.Call(bmp)
+		return captureBitmap{}
+	}
+	buf := unsafe.Slice((*byte)(ptr), 4*w*h)
+	clear(buf)
+	return captureBitmap{bmp: bmp, pixels: buf, width: w}
+}
+
+func (b captureBitmap) recycle() {
+	// Some apps leave parts of the bitmap unpainted. Erase this window's
+	// pixels before allowing another target to acquire the same storage.
+	clear(b.pixels)
+	spareBitmaps.Lock()
+	defer spareBitmaps.Unlock()
+	b.idleSince = time.Now()
+	spareBitmaps.idle = append(spareBitmaps.idle, b)
+	if !spareBitmaps.reaping {
+		spareBitmaps.reaping = true
+		time.AfterFunc(bitmapTTL, reapBitmaps)
+	}
+}
+
+func reapBitmaps() {
+	spareBitmaps.Lock()
+	defer spareBitmaps.Unlock()
+	for len(spareBitmaps.idle) > 0 {
+		b := spareBitmaps.idle[0]
+		if delay := bitmapTTL - time.Since(b.idleSince); delay > 0 {
+			time.AfterFunc(delay, reapBitmaps)
+			return
+		}
+		dropDIB.Call(b.bmp)
+		spareBitmaps.idle = slices.Delete(spareBitmaps.idle, 0, 1)
+	}
+	spareBitmaps.reaping = false
 }
 
 func (s *sharedWindow) Capture(lossless bool) (window.Frame, error) {
@@ -50,6 +132,11 @@ func (s *sharedWindow) Capture(lossless bool) (window.Frame, error) {
 	if err := s.refreshLocked(); err != nil {
 		s.mu.Unlock()
 		return window.Frame{}, err
+	}
+	if !s.blankSince.IsZero() && time.Since(s.blankSince) >= maxBlankPause {
+		s.closeLocked()
+		s.mu.Unlock()
+		return window.Frame{}, errCannotRender
 	}
 	f := window.Frame{Status: s.status, Revision: s.revision}
 	width, height := int(s.bounds.right-s.bounds.left), int(s.bounds.bottom-s.bounds.top)
@@ -90,6 +177,28 @@ func (s *sharedWindow) Capture(lossless bool) (window.Frame, error) {
 		// capture will supply the new geometry or keyboard revision.
 		return window.Frame{Revision: s.revision, Status: s.status}, nil
 	}
+	return s.finishCaptureLocked(pix, width, height, time.Now())
+}
+
+// Called only after target identity, permissions and geometry are checked
+// again. Some games switch temporarily to a solid black loading screen.
+// Clear the old image and disarm input throughout that transition. Retry
+// only previously visible motion-capable windows, never an initial failure.
+func (s *sharedWindow) finishCaptureLocked(pix picture, width, height int, now time.Time) (window.Frame, error) {
+	if !s.blankSince.IsZero() && now.Sub(s.blankSince) >= maxBlankPause {
+		s.closeLocked()
+		return window.Frame{}, errCannotRender
+	}
+	if pix.blank && (s.profile.Mode == window.Smooth || s.profile.Mode == window.Auto) && (len(s.picture.data) > 0 || !s.blankSince.IsZero()) {
+		if s.blankSince.IsZero() {
+			s.blankSince = now
+			s.releaseLocked()
+			s.hint = ""
+			s.picture = picture{}
+			s.revision++
+		}
+		return window.Frame{Status: "画面暂时不可用，输入已暂停，正在重试"}, nil
+	}
 	if len(pix.data) == 0 {
 		if s.multi && !s.front() {
 			// Some GPU-backed apps cannot paint while occluded. Keep the
@@ -99,9 +208,11 @@ func (s *sharedWindow) Capture(lossless bool) (window.Frame, error) {
 		s.closeLocked()
 		return window.Frame{}, errCannotRender
 	}
+	s.blankSince = time.Time{}
 	s.picture = pix
-	f.Hint = s.hint
+	f := window.Frame{Revision: s.revision, Hint: s.hint}
 	f.Image, f.Width, f.Height = pix.data, width, height
+	f.Motion = pix.motion
 	return f, nil
 }
 
@@ -113,22 +224,27 @@ func (s *sharedWindow) render(w, h int, revision uint64, previous picture, lossl
 	if dc == 0 {
 		return picture{}
 	}
-	defer dropDC.Call(dc)
-	header := dibHeader{width: int32(w), height: -int32(h), planes: 1, bits: 32} // top down, BGRA
-	header.size = uint32(unsafe.Sizeof(header))
-	var ptr unsafe.Pointer
-	bmp, _, _ := makeDIB.Call(dc, uintptr(unsafe.Pointer(&header)), 0, uintptr(unsafe.Pointer(&ptr)), 0, 0)
-	if bmp == 0 {
+	surface := takeBitmap(dc, w, h)
+	if surface.bmp == 0 {
+		dropDC.Call(dc)
 		return picture{}
 	}
-	defer dropDIB.Call(bmp)
-	old, _, _ := pickDIB.Call(dc, bmp)
-	if old == 0 || old == ^uintptr(0) || ptr == nil {
+	old, _, _ := pickDIB.Call(dc, surface.bmp)
+	if old == 0 || old == ^uintptr(0) {
+		dropDC.Call(dc)
+		dropDIB.Call(surface.bmp)
 		return picture{}
 	}
-	defer pickDIB.Call(dc, old)
-	buf := unsafe.Slice((*byte)(ptr), 4*w*h)
-	clear(buf)
+	defer func() {
+		selected, _, _ := pickDIB.Call(dc, old)
+		dropDC.Call(dc)
+		if selected == surface.bmp {
+			surface.recycle()
+		} else {
+			dropDIB.Call(surface.bmp)
+		}
+	}()
+	buf := surface.pixels
 	s.mu.Lock()
 	ready := !s.closed && s.revision == revision
 	multi := s.multi
@@ -141,42 +257,5 @@ func (s *sharedWindow) render(w, h int, revision uint64, previous picture, lossl
 	if ok == 0 || !s.canPreview(multi) {
 		return picture{}
 	}
-	hash := maphash.Bytes(frameSeed, buf)
-	if previous.data != nil && hash == previous.hash {
-		return previous
-	}
-	// Convert in place. Scaling only reads pixels ahead of the output
-	// cursor. Clicks always use the original, unscaled client coordinates.
-	limit := 4096
-	if lossless {
-		limit = 8192
-	}
-	img := fromBGRA(buf, w, h, limit)
-	if img == nil {
-		return picture{}
-	}
-	return picture{hash: hash, data: encodeWindowImage(img, lossless)}
-}
-
-func fromBGRA(buf []byte, w, h, limit int) *image.RGBA {
-	width, height := w, h
-	if span := max(w, h); span > limit {
-		width, height = max(1, w*limit/span), max(1, h*limit/span)
-	}
-	nonBlack := false
-	for y := 0; y < height; y++ {
-		row := y * h / height * w
-		for x := 0; x < width; x++ {
-			src := 4 * (row + x*w/width)
-			dst := 4 * (y*width + x)
-			b, g, r := buf[src], buf[src+1], buf[src+2]
-			nonBlack = nonBlack || b|g|r != 0
-			buf[dst], buf[dst+1], buf[dst+2], buf[dst+3] = r, g, b, 255
-		}
-	}
-	// Some GPU-only or protected windows return success with empty pixels.
-	if !nonBlack {
-		return nil
-	}
-	return &image.RGBA{Pix: buf[:4*width*height], Stride: width * 4, Rect: image.Rect(0, 0, width, height)}
+	return s.encodeCapture(buf, w, h, previous, lossless)
 }

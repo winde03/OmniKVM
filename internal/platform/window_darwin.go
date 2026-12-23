@@ -7,7 +7,6 @@ package platform
 import "C"
 
 import (
-	"bytes"
 	"sync"
 	"sync/atomic"
 	"unsafe"
@@ -71,7 +70,8 @@ func (v *floatingView) Present(f window.Frame) {
 		f.Image, f.Revision = nil, 0
 	}
 	v.revision.Store(f.Revision)
-	f.Image = bytes.Clone(f.Image)
+	// ReadFrame owns a fresh immutable slice. ImageIO takes its own copy
+	// when the worker consumes the frame. Dropped frames need no extra copy.
 	v.mu.Lock()
 	if v.busy {
 		v.pending = &f

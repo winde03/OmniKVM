@@ -242,6 +242,7 @@ func WindowAt(x, y int) window.Source {
 
 type sharedWindow struct {
 	picture picture
+	profile window.Profile
 	windowTarget
 	original    rect
 	restoreOnce sync.Once
@@ -250,6 +251,7 @@ type sharedWindow struct {
 	closed, armed bool
 	multi         bool
 	hiddenSince   time.Time
+	blankSince    time.Time
 	focus         controlFocus
 	button        int // 0 = no drag, otherwise Code + 1
 	mods          int
@@ -316,6 +318,11 @@ func (s *sharedWindow) updateLocked(r rect, status string) {
 	if s.revision == 0 || s.bounds != r || s.status != status {
 		s.releaseLocked()
 		s.bounds, s.status, s.hint = r, status, ""
+		if status != "" {
+			// A minimized or otherwise paused window cannot produce frames.
+			// Time spent paused must not count as a continuous black image.
+			s.blankSince = time.Time{}
+		}
 		s.revision++
 		s.picture = picture{}
 	}

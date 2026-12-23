@@ -367,6 +367,9 @@ h2 { font-size: 15px; }
 #windowSessions strong { font-size: 13px; }
 #windowSessions button { padding: 4px 12px; font-size: 12px; }
 #windowSessions .ghost { color: var(--blue); }
+#windowSessions .windowFPS { min-width: 86px; font-size: 12px; color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+#windowSessions .windowMode { width: 104px; padding: 4px 8px; font-size: 12px; cursor: pointer; flex-shrink: 0; }
+#windowModeHelp { margin-top: 6px; line-height: 1.7; }
 #windowSession { margin-top: 14px; padding-top: 12px; }
 #windowHelp { line-height: 1.8; }
 #windowHelp kbd { padding: 1px 5px; border: var(--thin); border-radius: 5px; font: inherit; color: var(--fg); white-space: nowrap; }
@@ -409,6 +412,8 @@ progress { height: 6px; margin-top: 6px; width: 100%; accent-color: #66bafa; dis
   nav button { padding-inline: 12px; }
 }
 @media (max-width: 875px) {
+  #windowSessions .row { gap: 8px; }
+  #windowSessions button { padding-inline: 9px; }
   .brand { font-size: 13px; gap: 4px; }
   body.mac .brand { padding-left: 62px; }
   nav button { padding-inline: 8px; }

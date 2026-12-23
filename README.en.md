@@ -2,26 +2,26 @@
   <img src="docs/images/icon.png" width="88" height="88" alt="">
   <h1>OmniKVM</h1>
   <p><strong>Use one keyboard and mouse across Mac and Windows. Drag individual Windows apps onto your Mac.</strong></p>
-  <p>0.3.2 preview · macOS 12+ · Windows x64 · <a href="LICENSE">MIT</a></p>
-  <p><a href="https://github.com/winde03/OmniKVM/releases/tag/v0.3.2">Download preview</a> · <a href="README.md">简体中文</a> · <a href="#quick-start">Quick start</a> · <a href="#build-from-source">Build from source</a></p>
+  <p>0.3.3 preview · macOS 12+ · Windows x64 · <a href="LICENSE">MIT</a></p>
+  <p><a href="https://github.com/winde03/OmniKVM/releases/tag/v0.3.3">Download preview</a> · <a href="README.md">简体中文</a> · <a href="#quick-start">Quick start</a> · <a href="#build-from-source">Build from source</a></p>
 </div>
 
 ![Drag Notepad to the edge of the Windows display, type in the Mac view, then close the view while the original stays open.](docs/images/window-drag.gif)
 
 *Illustrated walkthrough. The app and its files stay on Windows. A borderless window on the Mac displays the selected app and sends clicks, scrolling and committed text back to it.*
 
-## Download 0.3.2
+## Download 0.3.3
 
 | Platform | File | Installation |
 | --- | --- | --- |
-| macOS 12+, Apple silicon or Intel | [OmniKVM.pkg](https://github.com/winde03/OmniKVM/releases/download/v0.3.2/OmniKVM.pkg) | Open the package and launch OmniKVM from Applications |
-| Windows x64 | [OmniKVM.exe](https://github.com/winde03/OmniKVM/releases/download/v0.3.2/OmniKVM.exe) | Exit the previous version from the tray and run the portable executable |
+| macOS 12+, Apple silicon or Intel | [OmniKVM.pkg](https://github.com/winde03/OmniKVM/releases/download/v0.3.3/OmniKVM.pkg) | Open the package and launch OmniKVM from Applications |
+| Windows x64 | [OmniKVM.exe](https://github.com/winde03/OmniKVM/releases/download/v0.3.3/OmniKVM.exe) | Exit the previous version from the tray and run the portable executable |
 
-**Preview builds.** The Mac app is ad hoc signed. The installer is unsigned and has not been notarized. The Windows executable is unsigned. Review the [release notes and checksums](https://github.com/winde03/OmniKVM/releases/tag/v0.3.2) before installing. A Mac update may require renewed control permission.
+**Preview builds.** The Mac app is ad hoc signed. The installer is unsigned and has not been notarized. The Windows executable is unsigned. Review the [release notes and checksums](https://github.com/winde03/OmniKVM/releases/tag/v0.3.3) before installing. A Mac update may require renewed control permission.
 
 ## Quick start
 
-Connect both computers to the same trusted LAN. Either platform can host keyboard and mouse sharing. For individual windows, use **0.3.2 on both computers**, with the **Mac as host and Windows as client**. The app currently uses Chinese UI labels.
+Connect both computers to the same trusted LAN. Either platform can host keyboard and mouse sharing. For individual windows, use **0.3.3 on both computers**, with the **Mac as host and Windows as client**. The app currently uses Chinese UI labels.
 
 1. On the Mac, select **主机** (host) and grant the requested control permission. On Windows, select **从控** (client), choose the Mac and request pairing. Compare the eight-digit codes and confirm on both computers.
 2. Open **屏幕** (screens) on the Mac. Drag the displays into the same arrangement as your desk. Test the pointer in both directions across the shared edge.
@@ -34,7 +34,7 @@ For a maximized window or custom title bar, point to the foreground app on Windo
 
 ## Three examples
 
-The screenshots below show the actual interface with sample devices, documents and latency values.
+The screenshots below show the actual interface with sample devices, windows, latencies and frame rates.
 
 ### Arrange displays of different heights
 
@@ -42,11 +42,21 @@ Move each display to match its physical position. Green lines mark paths between
 
 [![Three Mac monitors, including one in portrait orientation, below a Windows monitor](docs/images/layout.png)](docs/images/layout.png)
 
-### Keep several apps open
+### Stream a game alongside a document
 
 Share up to **four windows** at a time. Click in a view to request focus on Windows. Only one window receives keyboard input at a time. In **设备**, click **显示** to bring a Mac view back to the front.
 
-[![The devices panel lists two shared windows, each with independent controls](docs/images/windows.png)](docs/images/windows.png)
+On the Mac, open **设备 → Windows 浮窗** and choose a mode for each view. For games, try a windowed or borderless game in the Windows foreground and select **游戏流畅**.
+
+| Mode | Behavior | Windows foreground / background |
+| --- | --- | --- |
+| 自动 (Auto, default) | Adapts to motion and restores detail when the picture settles | Targets 60 fps in motion / up to 6 fps |
+| 游戏流畅 (Smooth) | Prioritizes fresh frames and may lower resolution and image quality | Targets 60 fps / up to 30 fps |
+| 清晰 (Sharp) | Prefers lossless images for text, chat and code | Up to 30 fps / up to 6 fps |
+
+**接收 FPS** counts images received on the Mac in the past second. A still view may show about 1 fps. The game has its own rendering rate. Capture, encoding, network throughput and display performance all affect the experience.
+
+[![Example device panel with Notepad in Auto and a racing game in Smooth, each with a receive rate](docs/images/windows.png)](docs/images/windows.png)
 
 | Action | How |
 | --- | --- |
@@ -68,7 +78,7 @@ Click **打开接收目录** to open the destination folder. The defaults are `~
 
 - Window sharing requires fresh permission after each reconnect. Previously selected windows can remain visible on the Mac while in the background on Windows.
 - Windows may deny an activation request. Bring the app to the foreground on Windows and click in the Mac view again. Undelivered text is never automatically replayed. Verify the recipient before sending a message.
-- Only the selected client area is streamed, without audio. Separate menus, dialogs, elevated windows, protected content and some GPU-rendered apps may be unavailable. Capture is capped at 30 fps in the foreground and 6 fps in the background.
+- Only the selected client area is streamed, without audio. Separate menus, dialogs, elevated windows, protected content and some GPU-rendered apps may be unavailable. Try windowed mode if exclusive fullscreen capture fails.
 - Automated tests cover simulated peers, handoffs, input ownership and independent closure. Windows desktop behavior, QQ text input and latency still need testing on physical devices.
 
 ## Build from source
@@ -82,7 +92,7 @@ go test -race ./...
 bash scripts/build.sh all
 ```
 
-Find `OmniKVM.pkg` (Apple silicon and Intel) and `OmniKVM.exe` (portable, Windows x64) in `dist/OmniKVM-0.3.2/`. By default the Mac app is ad hoc signed, the installer is not notarized and the Windows executable is unsigned.
+Find `OmniKVM.pkg` (Apple silicon and Intel) and `OmniKVM.exe` (portable, Windows x64) in `dist/OmniKVM-0.3.3/`. By default the Mac app is ad hoc signed, the installer is not notarized and the Windows executable is unsigned.
 
 See the [developer notes](docs/DEVELOPMENT.md) and [installation guide](OmniKVM-安装指南.md) in Chinese. When filing an issue, include both OS versions, device roles, screen layout and steps to reproduce. Remove private keys, pairing data and personal content.
 
