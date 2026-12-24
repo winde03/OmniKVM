@@ -51,7 +51,7 @@ func (a *App) setWindowMode(id, name string) error {
 			!a.node.Send(s.peer, wire.Message{Type: "window-mode", Size: s.serial, Text: name}) {
 			return errors.New("窗口连接已断开")
 		}
-		s.mode = mode
+		s.changeMode(mode)
 		return nil
 	}
 	return errors.New("请检查浮窗是否已关闭，或更新两端到 0.3.3")

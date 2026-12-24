@@ -157,6 +157,13 @@ func ReadStream(r io.Reader, video bool, media func(uint32, int) ([]byte, error)
 }
 
 func (i Input) Valid() bool {
+	if i.Game && (i.Kind != "down" || i.Mods != 0) {
+		return false
+	}
+	if i.IsGameKey() {
+		return i.Revision != 0 && GameKey(i.Code) &&
+			i == (Input{Kind: i.Kind, Code: i.Code, Revision: i.Revision})
+	}
 	if i.Kind == "video-port" {
 		return i.Code >= 1024 && i.Code <= 65535 && i == (Input{Kind: i.Kind, Code: i.Code})
 	}

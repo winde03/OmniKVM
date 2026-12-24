@@ -255,6 +255,7 @@ type sharedWindow struct {
 	hiddenSince     time.Time
 	blankSince      time.Time
 	focus           controlFocus
+	keys            gameKeyboard
 	button          int // 0 = no drag, otherwise Code + 1
 	mods            int
 	revision        uint64
@@ -353,7 +354,8 @@ func (s *sharedWindow) refreshLocked() error {
 		return nil
 	}
 	// A physical gesture never turns into a posted one on focus loss.
-	if !front && s.posted == nil && (s.armed || s.button != 0) {
+	if s.posted == nil && (s.armed || s.button != 0) &&
+		(!front || s.keys.pressed() && rootAt(s.focus.x, s.focus.y) != s.hwnd) {
 		s.releaseLocked()
 		s.revision++
 	}

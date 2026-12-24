@@ -54,15 +54,7 @@ func keyRecordInput(scan uint16, flags uint32) input {
 }
 
 func physicalKey(code int, up bool) input {
-	scan := scanCode(code, false)
-	flags := uint32(8) // KEYEVENTF_SCANCODE
-	if scan&ext != 0 {
-		flags |= 1
-	}
-	if up {
-		flags |= 2
-	}
-	return keyRecordInput(scan&255, flags)
+	return keyRecordInput(scanStroke(scanCode(code, false), !up))
 }
 
 func appendMods(batch []input, mods int, up bool) []input {
@@ -149,6 +141,7 @@ func sendWindowInput(batch []input) bool {
 // Caller holds s.mu. This source owns only its own drag button/modifiers.
 // Never call the ordinary KVM's global release from a floating window.
 func (s *sharedWindow) releaseLocked() {
+	s.keys.reset(s.emitGameKey)
 	s.cancelPosted()
 	if s.button != 0 {
 		button(s.button-1, false)
@@ -209,7 +202,7 @@ func (s *sharedWindow) pointer(i window.Input) bool {
 		if s.button != i.Code+1 {
 			return false
 		}
-	} else if s.button != 0 || localChord() {
+	} else if s.button != 0 || s.localConflictLocked() {
 		return false
 	}
 	x, y, ok := atClientPoint(s.bounds, i.X, i.Y)
@@ -263,9 +256,9 @@ func (s *sharedWindow) pointer(i window.Input) bool {
 	}
 	switch i.Kind {
 	case "down":
-		s.button, s.mods, s.armed = i.Code+1, mods, false
+		s.button, s.mods, s.armed = i.Code+1, mods, s.keys.active
 	case "click", "up":
-		s.button, s.mods, s.armed = 0, 0, i.Code == 0
+		s.button, s.mods, s.armed = 0, 0, i.Code == 0 || s.keys.active
 		if s.armed {
 			if g, ok := s.threadInfo(); ok && !s.controlMatches(g, false) {
 				return false
@@ -298,8 +291,19 @@ func (s *sharedWindow) Apply(i window.Input) error {
 	}
 	// Select the route once. A failed or partially accepted message must
 	// never be replayed as global input (or the reverse).
+	posted := s.multi && s.directed && s.usePosted(i)
+	if i.Kind == "down" || i.Kind == "click" {
+		if !i.Game || posted != (s.posted != nil) {
+			s.keys.reset(s.emitGameKey)
+		}
+		s.keys.active = i.Game && s.multi && s.directed && (i.Code == 0 || s.keys.active)
+	}
 	var err error
-	if s.multi && s.directed && s.usePosted(i) {
+	if i.IsGameKey() {
+		err = s.gameKey(i)
+	} else if s.keys.active && (i.Kind == "key" || i.Kind == "text" || i.Mods != 0) {
+		err = errClickChanged
+	} else if posted {
 		err = s.applyPosted(i)
 	} else if !s.front() {
 		err = errNeedForeground

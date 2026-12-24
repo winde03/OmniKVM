@@ -4,6 +4,7 @@ import (
 	"testing"
 	"unsafe"
 
+	"omnikvm/internal/window"
 	"omnikvm/internal/wire"
 )
 
@@ -11,7 +12,8 @@ func TestPhysicalKeyRoundTrip(t *testing.T) {
 	if unsafe.Sizeof(keyRecord{}) != 24 || unsafe.Sizeof(mouseRecord{}) != 32 {
 		t.Fatal("unexpected Win32 hook ABI")
 	}
-	for code, scan := range macScan {
+	for code := range 128 {
+		scan := window.WindowsScan(code)
 		if scan == 0 {
 			continue
 		}

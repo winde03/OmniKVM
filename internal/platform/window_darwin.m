@@ -12,11 +12,6 @@ static const NSWindowStyleMask floatStyle = NSWindowStyleMaskBorderless | NSWind
 // A borderless window needs explicit keyboard eligibility for NSTextInputClient.
 @interface OmniFloatWindow : NSWindow
 @end
-@implementation OmniFloatWindow
-- (BOOL)canBecomeKeyWindow { return YES; }
-- (BOOL)canBecomeMainWindow { return YES; }
-- (void)performClose:(id)sender { [self close]; }
-@end
 
 // Use backing pixels, not points, for 1:1. Round only at the display grid.
 static NSSize displaySize(NSSize pixels, NSSize available, CGFloat backing, BOOL fill) {
@@ -137,7 +132,7 @@ static NSString *plainText(id s) {
     NSPoint _anchor, _insertion, _lastHover;
     NSTimeInterval _hoverTime;
     int _pressed, _buttonMods;
-    BOOL _armed, _fitted;
+    BOOL _armed, _fitted, _canGameKeys, _gameKeys;
     NSString *_status, *_marked, *_tip;
     NSEvent *_topDown;
     BOOL _warning, _showClose;
@@ -151,6 +146,23 @@ static NSString *plainText(id s) {
 - (void)drawLabels;
 - (void)refreshLabels;
 - (void)disarm;
+- (BOOL)handleGameEvent:(NSEvent *)event;
+- (void)setGameKeys:(BOOL)on;
+@end
+
+@implementation OmniFloatWindow
+- (BOOL)canBecomeKeyWindow { return YES; }
+- (BOOL)canBecomeMainWindow { return YES; }
+- (void)performClose:(id)sender { [self close]; }
+// Intercept only this focused floating view's game events, before AppKit
+// applies text interpretation, navigation bindings or an input method.
+- (void)sendEvent:(NSEvent *)event {
+    if ((event.type==NSEventTypeKeyDown || event.type==NSEventTypeKeyUp ||
+         event.type==NSEventTypeFlagsChanged) &&
+        [self.contentView isKindOfClass:OmniFloatView.class] &&
+        [(OmniFloatView *)self.contentView handleGameEvent:event]) return;
+    [super sendEvent:event];
+}
 @end
 
 // The composition and warning labels belong above the video surface, but
@@ -293,6 +305,15 @@ static NSString *plainText(id s) {
 }
 - (void)endPreview:(id)sender { [self.window close]; }
 
+- (void)setGameKeys:(BOOL)on {
+    _canGameKeys=YES;
+    if (_gameKeys==on) return;
+    [self disarm];
+    _gameKeys=on;
+    if (_fitted) [self tip:on ? @"游戏按键已开启，点击游戏画面后操作" : @"已切回文字输入，点击输入框后打字" warning:NO];
+}
+- (void)toggleGameKeys:(id)sender { [self setGameKeys:!_gameKeys]; }
+
 - (void)options:(NSEvent *)event {
     [self disarm];
     NSMenu *menu=[[[NSMenu alloc] initWithTitle:@"窗口"] autorelease];
@@ -301,6 +322,11 @@ static NSString *plainText(id s) {
     NSMenuItem *fit=[menu addItemWithTitle:@"适应屏幕" action:@selector(sizeToScreen:) keyEquivalent:@""];
     original.enabled=fit.enabled=(_image!=NULL || _video!=nil);
     original.target=fit.target=self;
+    if (_canGameKeys) {
+        NSMenuItem *keys=[menu addItemWithTitle:@"游戏按键" action:@selector(toggleGameKeys:) keyEquivalent:@""];
+        keys.target=self;
+        keys.state=_gameKeys ? NSControlStateValueOn : NSControlStateValueOff;
+    }
     NSMenuItem *pin=[menu addItemWithTitle:@"置顶" action:@selector(togglePin:) keyEquivalent:@""];
     pin.target=self;
     pin.state=self.window.level==NSFloatingWindowLevel ? NSControlStateValueOn : NSControlStateValueOff;
@@ -345,7 +371,7 @@ static NSString *plainText(id s) {
     if (live && (!_fitted || resized)) {
         _pixels = size;
         [self place:size fill:NO];
-        if (!_fitted) [self tip:@"移到顶部可关闭浮窗   ·   ⌥ 拖动   ·   ⌥ 右键打开选项" warning:NO];
+        if (!_fitted) [self tip:_gameKeys ? @"点击画面启用游戏按键   ·   ⌥ 右键切换文字输入" : @"移到顶部可关闭浮窗   ·   ⌥ 拖动   ·   ⌥ 右键打开选项" warning:NO];
         _fitted = YES;
     }
     if (warn && !_armed) [self tip:status warning:YES];
@@ -458,7 +484,10 @@ static int modifiers(NSEvent *event) {
     if (![self ready] || NSIsEmptyRect(image)) { [self disarm]; return; }
     if (!_armed && (kind==FloatHover || kind==FloatWheel)) return;
     if (kind == FloatDown) {
-        [self disarm];
+        // Shooting or aiming must not lift movement keys. A new non-game
+        // click still terminates the previous text composition.
+        if (!_gameKeys || !_armed) [self disarm];
+        else if (_pressed>=0) return;
         if (!NSPointInRect(p,image) || ![self.window makeFirstResponder:self]) return;
         _pressed=code;
         _buttonMods=modifiers(event)&3;
@@ -481,13 +510,15 @@ static int modifiers(NSEvent *event) {
         if (!dx && !dy) return;
     }
     int mods = _pressed>=0 ? _buttonMods : (kind==FloatWheel ? modifiers(event)&3 : 0);
-    if (!omniFloatInput(_token,_revision,kind,xy.x,xy.y,code,mods,dx,dy,NULL)) {
+    int sendKind=(_gameKeys && kind==FloatDown) ? FloatGameMouseDown : kind;
+    if (!omniFloatInput(_token,_revision,sendKind,xy.x,xy.y,code,_gameKeys ? 0 : mods,dx,dy,NULL)) {
         if (kind!=FloatHover) [self disarm];
         return;
     }
+    if (kind==FloatDown && _gameKeys && code==0) _armed=YES;
     if (kind==FloatUp) {
         _pressed=-1;
-        _armed=code==0 && NSPointInRect(p,image);
+        _armed=(code==0 || (_gameKeys && _armed)) && NSPointInRect(p,image);
         if (!_armed) omniFloatInput(_token,_revision,FloatRelease,0,0,0,0,0,0,NULL);
         [self refreshLabels];
     }
@@ -540,6 +571,27 @@ static int modifiers(NSEvent *event) {
     [self pointer:e kind:FloatHover code:0];
 }
 
+- (BOOL)handleGameEvent:(NSEvent *)e {
+    if (!_gameKeys || !_armed || self.window.firstResponder!=self) return NO;
+    if (![self ready]) { [self disarm]; return NO; }
+    NSEventModifierFlags flags=e.modifierFlags;
+    int code=e.keyCode;
+    // Leave macOS shortcuts, local window gestures and emergency release
+    // outside the game. Do not leave a key held if Command absorbs its up.
+    if (flags & NSEventModifierFlagCommand) { [self disarm]; return NO; }
+    BOOL down=e.type==NSEventTypeKeyDown;
+    if (e.type==NSEventTypeFlagsChanged) {
+        if (code!=56 && code!=60 && code!=59 && code!=62) return NO;
+        down=omniModifierDown(code,flags);
+    } else if (down) {
+        if (code==53 && (flags & NSEventModifierFlagControl)) { [self disarm]; return YES; }
+        if (e.isARepeat || (flags & NSEventModifierFlagOption)) return YES;
+    }
+    if (!omniFloatInput(_token,_revision,down ? FloatGameKeyDown : FloatGameKeyUp,
+                        0,0,code,0,0,0,NULL)) [self disarm];
+    return YES;
+}
+
 // The input context owns marked text. Only committed strings go over the
 // connection. A Return used to commit a candidate must not send a second
 // Return to the remote conversation.
@@ -569,11 +621,11 @@ static int modifiers(NSEvent *event) {
         if (event.keyCode==13) { [self.window close]; return YES; }
         if (event.keyCode==29 || event.keyCode==82) { [self sizeOriginal:nil]; return YES; }
     }
-    if ((modifiers(event)&2) && [self forwardKey:event]) return YES;
+    if (!_gameKeys && (modifiers(event)&2) && [self forwardKey:event]) return YES;
     return [super performKeyEquivalent:event];
 }
 - (void)keyDown:(NSEvent *)event {
-    if (!_armed || ![self ready] || [self forwardKey:event]) return;
+    if (_gameKeys || !_armed || ![self ready] || [self forwardKey:event]) return;
     if (!(modifiers(event)&2)) [self interpretKeyEvents:@[event]];
 }
 - (void)doCommandBySelector:(SEL)command {
@@ -582,14 +634,14 @@ static int modifiers(NSEvent *event) {
 - (void)insertText:(id)input replacementRange:(NSRange)range {
     [self unmarkText];
     NSString *s=plainText(input);
-    if (!_armed || ![self ready] || self.window.firstResponder!=self || !s.length) return;
+    if (_gameKeys || !_armed || ![self ready] || self.window.firstResponder!=self || !s.length) return;
     NSUInteger n=[s lengthOfBytesUsingEncoding:NSUTF8StringEncoding];
     const char *text=s.UTF8String;
     if (!text || n>4096 || n!=strlen(text) ||
         !omniFloatInput(_token,_revision,FloatText,0,0,0,0,0,0,(char *)text)) [self disarm];
 }
 - (void)setMarkedText:(id)input selectedRange:(NSRange)selection replacementRange:(NSRange)range {
-    if (!_armed || ![self ready]) return;
+    if (_gameKeys || !_armed || ![self ready]) return;
     NSString *s=[plainText(input) copy];
     [_marked release];
     _marked=s;
@@ -630,6 +682,12 @@ static void raiseFloat(NSWindow *w) {
     if (@available(macOS 14.0, *)) [NSApp activate];
     else [NSApp activateIgnoringOtherApps:YES];
     [w makeKeyAndOrderFront:nil];
+}
+
+void omniFloatGameKeys(unsigned long long token, bool on) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [(OmniFloatView *)floatWindows[@(token)].contentView setGameKeys:on];
+    });
 }
 
 void omniFloatRaise(unsigned long long token) {

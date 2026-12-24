@@ -9,6 +9,7 @@ import (
 	"time"
 	"unsafe"
 
+	"omnikvm/internal/window"
 	"omnikvm/internal/wire"
 )
 
@@ -454,8 +455,8 @@ func macPhysical(k keyRecord) int {
 	if k.flags&1 != 0 && k.vk != 0x90 {
 		scan |= ext
 	}
-	for code, s := range macScan {
-		if s == scan {
+	for code := range 128 {
+		if window.WindowsScan(code) == scan {
 			return code
 		}
 	}

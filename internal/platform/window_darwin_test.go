@@ -1,6 +1,8 @@
 package platform
 
 import (
+	"os/exec"
+	"path/filepath"
 	"testing"
 
 	"omnikvm/internal/window"
@@ -82,5 +84,56 @@ func TestFloatingWindowConcurrentViews(t *testing.T) {
 	right.Close()
 	if keyFloat.Load() != 0 || floatForToken(84) != nil {
 		t.Fatal("stale key window")
+	}
+}
+
+// Use synthetic NSEvents with the real window handler, including the
+// modifier flags translator. No system keyboard events are generated.
+func TestGameKeysAppKit(t *testing.T) {
+	probe := filepath.Join(t.TempDir(), "keyboard")
+	cmd := exec.Command("/usr/bin/clang", "-Wall", "-Werror", "-fblocks", "-mmacosx-version-min=12.0",
+		"-framework", "AppKit", "-framework", "Carbon", "-framework", "ApplicationServices", "-framework", "ImageIO",
+		"-framework", "QuartzCore", "testdata/window_keys_darwin.m", "input_darwin.m", "-o", probe)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("build keyboard test: %v %s", err, out)
+	}
+	if out, err := exec.Command(probe).CombinedOutput(); err != nil {
+		t.Fatalf("event dispatch: %v %s", err, out)
+	}
+}
+
+func TestGameKeyboardBridge(t *testing.T) {
+	var out []window.Input
+	v := &floatingView{id: 117, send: func(i window.Input) bool { out = append(out, i); return true }}
+	floatViews.Store(v.id, v)
+	defer v.Close()
+	v.revision.Store(17)
+	omniFloatKey(117, 1)
+	// FloatGameMouseDown, FloatGameKeyDown and FloatGameKeyUp.
+	if omniFloatInput(117, 17, 9, 38, 17, 0, 0, 0, 0, nil) == 0 || !out[0].Game || out[0].Kind != "down" {
+		t.Fatal("missing game click")
+	}
+	if omniFloatInput(117, 17, 10, 0, 0, 126, 0, 0, 0, nil) == 0 ||
+		omniFloatInput(117, 17, 10, 0, 0, 0, 0, 0, 0, nil) == 0 ||
+		omniFloatInput(117, 17, 11, 0, 0, 126, 0, 0, 0, nil) == 0 ||
+		omniFloatInput(117, 17, 11, 0, 0, 0, 0, 0, 0, nil) == 0 || len(out) != 5 {
+		t.Fatal("lost game key", out)
+	}
+	for n, code := range []int{126, 0, 126, 0} {
+		kind := "game-key-down"
+		if n >= 2 {
+			kind = "game-key-up"
+		}
+		if out[n+1] != (window.Input{Kind: kind, Revision: 17, Code: code}) {
+			t.Fatal(out)
+		}
+	}
+	n := len(out)
+	omniFloatInput(117, 17, 10, 0, 0, 55, 0, 0, 0, nil)
+	omniFloatInput(117, 16, 10, 0, 0, 13, 0, 0, 0, nil)
+	omniFloatKey(117, 0)
+	omniFloatInput(117, 17, 11, 0, 0, 13, 0, 0, 0, nil)
+	if len(out) != n {
+		t.Fatal("reserved shortcut, stale revision or inactive input leaked")
 	}
 }

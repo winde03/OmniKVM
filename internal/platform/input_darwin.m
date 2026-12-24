@@ -235,7 +235,7 @@ static CGEventFlags modifierBits(int code) {
     }
 }
 
-static bool modifierDown(int code, CGEventFlags flags) {
+bool omniModifierDown(int code, unsigned long long flags) {
     CGEventFlags bits = modifierBits(code);
     // On keyboards that omit per-device flags, fall back to the shared bit.
     CGEventFlags side = bits & 0xffff;
@@ -310,7 +310,7 @@ static CGEventRef tapCallback(CGEventTapProxy proxy, CGEventType type, CGEventRe
                     omniCaptured(OmniKey, 0, 0, 0, 0, code, false, false);
                     return NULL;
                 }
-                down = modifierDown(code, flags);
+                down = omniModifierDown(code, flags);
             } else {
                 down = type == kCGEventKeyDown;
                 repeat = CGEventGetIntegerValueField(event, kCGKeyboardEventAutorepeat) != 0;

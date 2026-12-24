@@ -23,7 +23,7 @@ bash scripts/build.sh all
 
 构建脚本使用 `plutil` 读取版本，并用 Swift 生成图标，单独打包 Windows 也需要在 Mac 上运行。`cmd/setup` 是历史安装器，当前 Windows 版本直接运行便携程序。不要删掉 `cmd/setup/payload/README.txt`，它是历史安装器编译时嵌入的占位文件。
 
-发布目录为 `dist/OmniKVM-0.4.0/`。验包脚本要求目录里只有上述两个文件，其他归档请放在目录外。脚本会核对 Windows PE 架构、GUI 子系统、Mac 安装位置、两种 Mac 可执行文件的架构、应用签名和嵌入的界面。
+发布目录为 `dist/OmniKVM-0.4.1/`。验包脚本要求目录里只有上述两个文件，其他归档请放在目录外。脚本会核对 Windows PE 架构、GUI 子系统、Mac 安装位置、两种 Mac 可执行文件的架构、应用签名和嵌入的界面。
 
 ### 签名和版本
 
@@ -45,7 +45,7 @@ OMNIKVM_UPDATE_KEY="/path/to/private/update.key" bash scripts/prepare-update.sh
 把 `dist/OmniKVM-X.Y.Z/` 中的 `OmniKVM.pkg`、`OmniKVM.exe` 和 `dist/OmniKVM-X.Y.Z-update/` 中的 `OmniKVM-update.json`、`SHA256SUMS.txt` 一并附加到同一版本的 GitHub Release。建议先准备草稿，上传完成后再公开。签名后重新构建必须重新生成更新清单。发布后可用以下命令实际检查、下载和验证两个文件，测试不会启动安装器。
 
 ```sh
-OMNIKVM_TEST_GITHUB=0.4.0 go test -run '^TestGitHubReleaseFixture$' -count=1 -v ./internal/update
+OMNIKVM_TEST_GITHUB=0.4.1 go test -run '^TestGitHubReleaseFixture$' -count=1 -v ./internal/update
 ```
 
 独立分支发布前应替换 `internal/update/feed` 中的仓库名和公钥。仅初次创建独立渠道时，在已保护的目录中运行 `go run ./cmd/update-sign -init -key /path/to/private/update.key`。命令只输出公钥并拒绝覆盖现有文件。后续版本必须沿用同一密钥，丢失后，旧客户端需要手动安装内置新公钥的版本。
@@ -86,6 +86,14 @@ Mac 校验当前应用位置、标识、版本、双架构和代码签名。由�
 3. Mac 的无边框 NSWindow 按原窗口客户区坐标换算输入位置，NSTextInputClient 只发送输入法确认的文字。输入跟随最后一次点击。窗口通道校验点击顺序、画面版本和有效时间，普通跨屏时暂停浮窗输入。
 4. 前台且未被遮挡时沿用 SendInput。后台或点击位置被遮挡时，Windows 在选中的 HWND 内查找子控件，再次核对 PID、GUI 线程、窗口类、层级、桌面、焦点和坐标。由本机生成固定的 PostMessage 消息，仅允许鼠标、已提交的 Unicode 文字和部分无修饰键的按键。对端不能指定 HWND 或系统消息编号。一次拖动沿用按下时的投递方式。焦点或目标变化时停止输入，等待用户重新点击。
 5. 消息入队不保证目标程序会处理。只接受 Raw Input 的游戏、组合快捷键和独立弹窗可能需要切回前台。浮窗关闭只释放对应会话，断开连接时清除授权。
+
+### 游戏按键
+
+从 0.4.1 开始，两端通过 gameKeysFlag 协商游戏键盘能力。Mac 仅在选中的浮窗获得焦点并收到游戏点击后处理物理按键。「游戏流畅」默认启用，也可以在浮窗的 Option 右键菜单切换。切换编码、码率或回退为 JPEG 保留键盘模式。旧对端继续收到原有的文字和编辑键消息。
+
+游戏点击及后续的 `game-key-down`、`game-key-up` 按序通过浮窗 TLS 通道发送。两端使用相同的物理键位白名单。Windows 核对窗口身份、画面版本和输入归属。前台使用 SendInput，方向键保留 E0 扩展位。后台只对已确认的 HWND 投递 WM_KEYDOWN 或 WM_KEYUP。按键状态独立于普通跨屏控制，重复按下和没有对应按下的松开不会重复投递。失焦、切换输入、目标变化和断线会清理属于该浮窗的按键。
+
+在 Mac 运行 `go test -race -run 'TestGameKey' ./internal/platform ./internal/window ./internal/desk`。原生测试用合成 NSEvent 驱动浮窗处理逻辑，另有模拟按键、扫描码、双端会话及版本兼容测试。仍须用真实 Windows 游戏确认应用对系统模拟按键的处理。
 
 ### 游戏串流
 
@@ -138,6 +146,7 @@ node scripts/tests/game.cjs
 - 保持鼠标在本机多屏之间移动，核对系统原有切换和窗口拖动行为。
 - 同一应用打开两个同名文档，在 Windows 用另一个窗口遮挡它们。依次在两个 Mac 浮窗中点击、输入、拖动和滚动。核对遮挡窗口没有收到输入，并检查焦点改变后不会误发。
 - 在 Mac 关闭一个浮窗，确认 Windows 原窗口仍在。再从 Windows 关闭另一个原窗口，确认对应浮窗消失。
+- 在前台游戏中长按方向键，交替按下 W、Shift、空格和鼠标左右键。按住 W 时切换到另一个浮窗，确认游戏停止移动且新窗口没有收到多余按键。
 - 共享窗口化游戏与文档，分别切换模式。核对动态时的接收帧率、静止后的文字清晰度，以及分辨率变化时的点击位置。
 - 测试从控断线、恢复连接以及撤销共享授权。确认不会重放按键或自动重新共享窗口。
 

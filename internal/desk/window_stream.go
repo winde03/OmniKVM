@@ -265,6 +265,9 @@ func (a *App) applyWindowInput(s *windowSession, in window.Input) {
 	valid := func() bool {
 		return w.live(s) && a.ready() && w.allowed == s.peer && !a.inputOpen
 	}
+	if (in.Game || in.IsGameKey()) && (!s.game.keys || !s.multi || a.flags[s.peer]&gameKeysFlag == 0) {
+		return
+	}
 	click := in.Kind == "click" || in.Kind == "down"
 	// A click on the new live preview can beat the release on the separate
 	// KVM connection. Wait only on this stream, never in the mouse hook.
@@ -380,7 +383,7 @@ func (a *App) acceptWindow(id string, c net.Conn) {
 	queue := make(chan window.Input, 96)
 	var closing atomic.Bool
 	send := func(i window.Input) bool {
-		if closing.Load() || !i.Valid() {
+		if closing.Load() || !i.Valid() || ((i.Game || i.IsGameKey()) && !s.game.keys) {
 			return false
 		}
 		select {
@@ -415,6 +418,7 @@ func (a *App) acceptWindow(id string, c net.Conn) {
 		}
 	}
 	s.view = a.native.Window.Show(h.Title, s.x, s.y, send)
+	s.configureKeys()
 	a.mu.Unlock()
 	defer a.finishWindow(s, "")
 	if s.view == nil {

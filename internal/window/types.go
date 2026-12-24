@@ -33,10 +33,12 @@ type Frame struct {
 	Hint          string // an input warning on an otherwise live frame
 }
 
-// Only committed text is sent. Codes use the same physical key positions as
+// Office input sends committed text. Game input sends physical edges.
+// Codes use the same physical key positions as
 // the KVM router. Mods are Shift, Control and Alt in bits 0, 1, 2.
 type Input struct {
 	Kind     string `json:"kind"`
+	Game     bool   `json:"game,omitempty"`  // bind game keys to this pointer down only
 	Order    uint64 `json:"order,omitempty"` // multi-window click sequence, assigned before per-view queues
 	X        int    `json:"x,omitempty"`
 	Y        int    `json:"y,omitempty"`

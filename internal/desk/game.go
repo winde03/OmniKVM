@@ -25,6 +25,7 @@ type gameStats struct {
 }
 type gameSession struct {
 	enabled bool
+	keys    bool // negotiated for the lifetime of this window
 	config  window.Game
 	stats   gameStats
 	disable bool
@@ -82,7 +83,7 @@ func (a *App) gameSettings(v action) error {
 		if !a.windows.live(target) || !a.node.Send(target.peer, wire.Message{Type: "window-game", Size: target.serial, Text: gameOffer(v.Game)}) {
 			return errors.New("默认设置已保存，当前浮窗已断开")
 		}
-		target.mode = window.Smooth
+		target.changeMode(window.Smooth)
 		target.game.config = v.Game
 		target.game.stats = gameStats{}
 		target.game.since, target.game.bytes = time.Time{}, 0
@@ -202,4 +203,19 @@ func (a *App) videoFeedback(s *windowSession, q *gameFlight, i window.Input) boo
 		s.game.disable = true
 	}
 	return true
+}
+
+// The native view can also switch input independently from its context
+// menu. Do not reset that choice on a bitrate change or codec fallback.
+func (s *windowSession) configureKeys() {
+	if view, ok := s.view.(interface{ SetGameKeys(bool) }); ok && s.game.keys {
+		view.SetGameKeys(s.mode == window.Smooth)
+	}
+}
+func (s *windowSession) changeMode(mode window.Mode) {
+	wasGame := s.mode == window.Smooth
+	s.mode = mode
+	if wasGame != (mode == window.Smooth) {
+		s.configureKeys()
+	}
 }

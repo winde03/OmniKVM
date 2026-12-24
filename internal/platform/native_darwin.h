@@ -27,6 +27,7 @@ void omniIdleCursor(bool idle);
 void omniInject(int kind, int x, int y, int dx, int dy, int code, bool down, bool repeat);
 void omniSuspend(unsigned int reason, bool on);
 bool omniSuspended(void);
+bool omniModifierDown(int code, unsigned long long flags);
 bool omniUnlocked(void);
 bool omniSecondInstance(void);
 void omniQuitForUpdate(void);

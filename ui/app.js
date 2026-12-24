@@ -589,7 +589,8 @@ function renderGameForm(peer,w) {
   gameStart.setAttribute('aria-checked',String(!!w.gameStart));
   $('#gameApply').textContent=target?'应用到窗口':'保存默认值';
   $('#gameHelp').textContent=(target?'应用后切换到「游戏流畅」，并保存为新浮窗默认值。':
-    '拖入游戏前可开启默认游戏模式。')+'原生最高 4096 × 2160。实际帧率取决于设备和网络。';
+    '拖入游戏前可开启默认游戏模式。')+'原生最高 4096 × 2160。实际帧率取决于设备和网络。'+
+    (w.gameKeys?'「游戏流畅」默认开启游戏按键。先点击画面，再按方向键或 WASD。⌥ + 右键可切换文字输入。':'游戏按键需要两端升级到 0.4.1。');
 }
 gameTarget.onchange=()=>{
   if (gameForm.hidden || !gameEnabled()) return;
@@ -750,7 +751,7 @@ function toggleWindowSharing() {
   if (!peer || state.role!=='client' || !w.supported) return;
   if (w.allowed) return action('window-allow',{value:false});
   const {grant,multi,limit}=w;
-  const scope=multi ? '已配对的 Mac「'+name(peer)+'」可选择和操作这台电脑的前台窗口。只共享选中的窗口，不共享整个桌面。窗口切到后台或被遮挡时，Mac 仍可查看和操作。点击浮窗可切换控制，部分游戏需要保持在前台。' :
+  const scope=multi ? '已配对的 Mac「'+name(peer)+'」可选择和操作这台电脑的前台窗口。只共享选中的窗口，不共享整个桌面。窗口切到后台或被遮挡时，Mac 仍可查看和操作。点击浮窗可切换控制。游戏按键支持长按和组合操作，部分游戏需要保持在前台。' :
     '已配对的 Mac「'+name(peer)+'」将能选择、查看和操作这台电脑的前台窗口。';
   ask(multi?'允许多个窗口拖到 Mac？':'允许窗口拖到 Mac？',scope+'仅本次连接有效，断开后自动关闭。','允许本次连接',()=>{
     if (sameWindowConsent(windowPeer(),state.window) && state.window.supported && !state.window.allowed)

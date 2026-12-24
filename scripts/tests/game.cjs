@@ -51,6 +51,10 @@ async function run() {
     assert.deepEqual(values(),['1920','60','35','auto']);
     assert.equal(q('#gameStart').getAttribute('aria-checked'),'false');
     assert.match(q('#windowSummary').textContent,/被遮挡.*前台/);
+    assert.match(q('#gameHelp').textContent,/游戏按键.*0\.4\.1/);
+    model.gameKeys=true;await w.update();
+    assert.match(q('#gameHelp').textContent,/游戏按键.*方向键.*WASD.*右键.*文字/);
+    pass('game key hint follows the negotiated peer capability');
     pass('Mac may configure defaults after consent and before first window');
 
     await change('#gameEdge','0');await change('#gameFPS','120');

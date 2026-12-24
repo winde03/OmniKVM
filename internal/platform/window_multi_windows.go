@@ -119,11 +119,12 @@ func (s *sharedWindow) PrepareClick(i window.Input) error {
 	s.mu.Lock()
 	valid := s.validClickLocked(i) && s.refreshLocked() == nil && s.validClickLocked(i)
 	directed := s.directed
+	conflict := s.localConflictLocked()
 	s.mu.Unlock()
 	if !valid {
 		return errClickChanged
 	}
-	if localChord() {
+	if conflict {
 		return errors.New("请松开 Windows 上的按键，再点击要操作的位置")
 	}
 	if directed {

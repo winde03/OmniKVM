@@ -81,6 +81,7 @@ const (
 	multiWindowFlag
 	motionWindowFlag
 	gameWindowFlag
+	gameKeysFlag
 )
 
 func New(dir, folder string, device wire.Device, native Native) (*App, error) {
@@ -255,7 +256,7 @@ func (a *App) status(id string) {
 		flags |= readyFlag
 	}
 	if a.canWindow(id) {
-		flags |= windowFlag | multiWindowFlag | motionWindowFlag | gameWindowFlag
+		flags |= windowFlag | multiWindowFlag | motionWindowFlag | gameWindowFlag | gameKeysFlag
 		if a.windows.allowed == id {
 			flags |= allowWindowFlag
 		}
@@ -350,17 +351,17 @@ func (a *App) receive(id string, m wire.Message) {
 	case "window-drop", "window-pick", "window-ready", "window-full", "window-accept", "window-reject", "window-detach", "window-mode", "window-game":
 		a.windowMessage(id, m)
 	case "status":
-		flags := m.Size & (clipFlag | readyFlag | windowFlag | allowWindowFlag | multiWindowFlag | motionWindowFlag | gameWindowFlag)
+		flags := m.Size & (clipFlag | readyFlag | windowFlag | allowWindowFlag | multiWindowFlag | motionWindowFlag | gameWindowFlag | gameKeysFlag)
 		good := a.canWindow(id) && flags&(readyFlag|windowFlag) == readyFlag|windowFlag
 		allow := good && a.prefs.Role == "host" && flags&allowWindowFlag != 0
 		a.router.allowWindow(id, allow)
 		old := a.flags[id]
 		// A permission prompt presented in one mode must not grant a
 		// different scope if the peer's advertised capabilities change.
-		if a.local.OS == "windows" && a.prefs.Role == "client" && (old^flags)&multiWindowFlag != 0 {
+		if a.local.OS == "windows" && a.prefs.Role == "client" && (old^flags)&(multiWindowFlag|gameKeysFlag) != 0 {
 			a.windows.grant = rand.Text()
 		}
-		if !good || (a.prefs.Role == "host" && !allow) || (old^flags)&multiWindowFlag != 0 {
+		if !good || (a.prefs.Role == "host" && !allow) || (old^flags)&(multiWindowFlag|gameKeysFlag) != 0 {
 			a.revokePeerWindows(id)
 		}
 		a.flags[id] = flags

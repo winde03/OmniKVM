@@ -169,8 +169,12 @@ func (s *sharedWindow) applyPosted(i window.Input) error {
 			if !ok {
 				return errClickChanged
 			}
+			if s.keys.active && p != nil && target != p.target {
+				s.keys.reset(s.emitGameKey)
+				s.keys.active = i.Game && i.Code == 0
+			}
 			p = &postedControl{target: target, x: x, y: y, directedFocus: directedFocus{s.front(), g.active, g.focus}}
-			s.posted, s.armed, s.focus = p, false, controlFocus{}
+			s.posted, s.armed, s.focus = p, s.keys.active, controlFocus{}
 			s.hint = ""
 		}
 		if i.Kind != "wheel" {
@@ -208,7 +212,7 @@ func (s *sharedWindow) applyPosted(i window.Input) error {
 			p.button = i.Code + 1
 		case 0x202, 0x205:
 			p.button = 0
-			s.armed = i.Code == 0
+			s.armed = i.Code == 0 || s.keys.active
 			if !s.armed {
 				s.posted = nil
 			}

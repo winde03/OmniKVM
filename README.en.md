@@ -2,32 +2,32 @@
   <img src="docs/images/icon.png" width="88" height="88" alt="">
   <h1>OmniKVM</h1>
   <p><strong>Use one keyboard and mouse across Mac and Windows. Drag individual Windows apps onto your Mac.</strong></p>
-  <p>0.4.0 preview · macOS 12+ · Windows x64 · <a href="LICENSE">MIT</a></p>
-  <p><a href="https://github.com/winde03/OmniKVM/releases/tag/v0.4.0">Download preview</a> · <a href="README.md">简体中文</a> · <a href="#quick-start">Quick start</a> · <a href="#build-from-source">Build from source</a></p>
+  <p>0.4.1 preview · macOS 12+ · Windows x64 · <a href="LICENSE">MIT</a></p>
+  <p><a href="https://github.com/winde03/OmniKVM/releases/tag/v0.4.1">Download preview</a> · <a href="README.md">简体中文</a> · <a href="#quick-start">Quick start</a> · <a href="#build-from-source">Build from source</a></p>
 </div>
 
 ![Drag Notepad to the edge of the Windows display, type in the Mac view, then close the view while the original stays open.](docs/images/window-drag.gif)
 
 *Illustrated walkthrough. The app and its files stay on Windows. A borderless window on the Mac displays the selected app and sends clicks, scrolling and committed text back to it.*
 
-## Download 0.4.0
+## Download 0.4.1
 
 | Platform | File | Installation |
 | --- | --- | --- |
-| macOS 12+, Apple silicon or Intel | [OmniKVM.pkg](https://github.com/winde03/OmniKVM/releases/download/v0.4.0/OmniKVM.pkg) | Open the package and launch OmniKVM from Applications |
-| Windows x64 | [OmniKVM.exe](https://github.com/winde03/OmniKVM/releases/download/v0.4.0/OmniKVM.exe) | Exit the previous version from the tray and run the portable executable |
+| macOS 12+, Apple silicon or Intel | [OmniKVM.pkg](https://github.com/winde03/OmniKVM/releases/download/v0.4.1/OmniKVM.pkg) | Open the package and launch OmniKVM from Applications |
+| Windows x64 | [OmniKVM.exe](https://github.com/winde03/OmniKVM/releases/download/v0.4.1/OmniKVM.exe) | Exit the previous version from the tray and run the portable executable |
 
-**Preview builds.** The Mac app is ad hoc signed. The installer is unsigned and has not been notarized. The Windows executable is unsigned. Review the [release notes and checksums](https://github.com/winde03/OmniKVM/releases/tag/v0.4.0) before installing. A Mac update may require renewed control permission.
+**Preview builds.** The Mac app is ad hoc signed. The installer is unsigned and has not been notarized. The Windows executable is unsigned. Review the [release notes and checksums](https://github.com/winde03/OmniKVM/releases/tag/v0.4.1) before installing. A Mac update may require renewed control permission.
 
 ### Automatic updates
 
-**Already on 0.3.4?** Open **设备 → 软件更新 → 检查更新** (Devices → Software update → Check for updates) on each computer to try the updater. When automatic updates are enabled, both apps also check this repository at startup and every six hours, including preview releases. Install the files above manually if upgrading from 0.3.3 or earlier.
+**Already on 0.3.4 or 0.4.0?** Open **设备 → 软件更新 → 检查更新** (Devices → Software update → Check for updates) on each computer to try the updater. When automatic updates are enabled, both apps also check this repository at startup and every six hours, including preview releases. Install the files above manually if upgrading from 0.3.3 or earlier.
 
 OmniKVM verifies the signed release manifest and download, waits for input to return to the host, all shared windows to close and transfers to finish, then counts down ten seconds before installing and restarting. You can cancel during download or while waiting. macOS may ask for administrator approval. Keep the portable Windows app in a writable folder.
 
 ## Quick start
 
-Connect both computers to the same trusted LAN. Either platform can host keyboard and mouse sharing. For game streaming and background input, use **0.4.0 on both computers**, with the **Mac as host and Windows as client**. The app currently uses Chinese UI labels.
+Connect both computers to the same trusted LAN. Either platform can host keyboard and mouse sharing. For game keyboard controls, use **0.4.1 on both computers**, with the **Mac as host and Windows as client**. The app currently uses Chinese UI labels.
 
 1. On the Mac, select **主机** (host) and grant the requested control permission. On Windows, select **从控** (client), choose the Mac and request pairing. Compare the eight-digit codes and confirm on both computers.
 2. Open **屏幕** (screens) on the Mac. Drag the displays into the same arrangement as your desk. Test the pointer in both directions across the shared edge.
@@ -54,7 +54,8 @@ Share up to **four independent windows**. On the Mac, open **设备 → Windows 
 
 1. Once Windows grants permission, enable **新浮窗默认游戏模式** (Start new views in game mode) in **游戏串流** (Game streaming) on the Mac. Drag over a windowed or borderless game. For an existing view, pick its name in the same panel.
 2. Start with **1080p, 60 fps, 35 Mbps and automatic codec selection**. **应用到窗口** (Apply to window) switches the selected view to game mode and saves the settings as defaults. Pick **新浮窗默认值** to change only the defaults.
-3. Move around in the game. Check the actual capture method, codec, transport, resolution and receive rate below the window name. If motion looks blurry and there is network headroom, gradually raise the bitrate. If it stutters, try a lower resolution or frame rate.
+3. Keep the game in the foreground on Windows and left-click inside its Mac view. Hold an arrow key or WASD, then press and release Space while continuing to move. Game mode enables physical key events by default. **Option + right-click → 游戏按键** (Game keys) toggles this independently for each view. Turn it off and click the chat box again to use the Mac input method.
+4. Move around in the game. Check the actual capture method, codec, transport, resolution and receive rate below the window name. If motion looks blurry and there is network headroom, gradually raise the bitrate. If it stutters, try a lower resolution or frame rate.
 
 [![Game streaming controls with Notepad in Auto and a racing game showing hardware codec status and receive rate](docs/images/game.png)](docs/images/game.png)
 
@@ -66,6 +67,8 @@ Share up to **four independent windows**. On the Mac, open **设备 → Windows 
 | Target frame rate | 30, 60, 90 or 120 fps |
 | Target bitrate | 10–150 Mbps |
 | Video codec | Auto, H.264 or HEVC (H.265) |
+
+**Which keys work?** The Mac sends separate press and release events for arrows, letters, numbers, Space, Shift, Control and function keys. Leaving the view releases held keys. Command and Option stay on the Mac. Some games may reject simulated input even in the foreground.
 
 **How does video travel?** Game mode prefers Windows Graphics Capture (WGC) for the selected window, a Media Foundation hardware encoder on Windows and a VideoToolbox hardware decoder on the Mac. Delta frames prefer SRTP over UDP. Keyframes, input and control messages travel over TLS. Video can fall back to TLS if UDP is unavailable or frames are lost. Capture can fall back to PrintWindow. If hardware encoding or decoding fails, the panel shows the reason for switching to image streaming.
 
@@ -106,7 +109,7 @@ go test -race ./...
 bash scripts/build.sh all
 ```
 
-Find `OmniKVM.pkg` (Apple silicon and Intel) and `OmniKVM.exe` (portable, Windows x64) in `dist/OmniKVM-0.4.0/`. By default the Mac app is ad hoc signed, the installer is not notarized and the Windows executable is unsigned.
+Find `OmniKVM.pkg` (Apple silicon and Intel) and `OmniKVM.exe` (portable, Windows x64) in `dist/OmniKVM-0.4.1/`. By default the Mac app is ad hoc signed, the installer is not notarized and the Windows executable is unsigned.
 
 See the [developer notes](docs/DEVELOPMENT.md) and [installation guide](OmniKVM-安装指南.md) in Chinese. When filing an issue, include both OS versions, device roles, screen layout and steps to reproduce. Remove private keys, pairing data and personal content.
 

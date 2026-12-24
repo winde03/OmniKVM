@@ -36,6 +36,7 @@ type windowEntry struct {
 }
 
 type windowStatus struct {
+	GameKeys  bool          `json:"gameKeys,omitempty"`
 	Game      *window.Game  `json:"game,omitempty"`
 	GameStart bool          `json:"gameStart"`
 	Grant     string        `json:"grant,omitempty"`
@@ -124,6 +125,7 @@ func (a *App) windowInfo() *windowStatus {
 		if a.prefs.Role == "host" && a.flags[id]&(multiWindowFlag|motionWindowFlag|gameWindowFlag) == (multiWindowFlag|motionWindowFlag|gameWindowFlag) {
 			config := a.prefs.Game
 			st.Game = &config
+			st.GameKeys = a.flags[id]&gameKeysFlag != 0
 			st.GameStart = a.prefs.GameStart
 		}
 		if a.flags[id]&multiWindowFlag != 0 {
@@ -384,6 +386,7 @@ func (a *App) windowMessage(id string, m wire.Message) {
 		accept := wire.Message{Type: "window-accept", Size: m.Size, Text: "png-v1"}
 		if s.mode.Valid() && a.flags[id]&gameWindowFlag != 0 {
 			s.game.enabled = true
+			s.game.keys = a.flags[id]&gameKeysFlag != 0
 			s.game.config = a.prefs.Game
 			if a.prefs.GameStart {
 				s.mode = window.Smooth
@@ -473,6 +476,7 @@ func (a *App) windowMessage(id string, m wire.Message) {
 		if s.mode.Valid() && a.flags[id]&gameWindowFlag != 0 {
 			if g, ok := readGame(m.Name); ok && (m.ID == "auto" || m.ID == "smooth") {
 				s.game.enabled = true
+				s.game.keys = a.flags[id]&gameKeysFlag != 0
 				s.game.config = g
 				s.mode = window.Mode(m.ID)
 				if src, ok := s.source.(interface{ SetDirected(bool) }); ok {

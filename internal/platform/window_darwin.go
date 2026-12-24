@@ -186,6 +186,12 @@ func omniFloatDrawn(token C.ulonglong) {
 	v.mu.Unlock()
 }
 
+func (v *floatingView) SetGameKeys(on bool) {
+	if floatForToken(v.id) == v {
+		C.omniFloatGameKeys(C.ulonglong(v.id), C.bool(on))
+	}
+}
+
 func (v *floatingView) Raise() {
 	if floatForToken(v.id) == v {
 		C.omniFloatRaise(C.ulonglong(v.id))
@@ -213,6 +219,7 @@ func (v *floatingView) Close() {
 var floatKinds = [...]string{
 	C.FloatDown: "down", C.FloatDrag: "drag", C.FloatUp: "up", C.FloatHover: "hover", C.FloatWheel: "wheel",
 	C.FloatText: "text", C.FloatKey: "key", C.FloatRelease: "release", C.FloatClose: "close",
+	C.FloatGameMouseDown: "down", C.FloatGameKeyDown: "game-key-down", C.FloatGameKeyUp: "game-key-up",
 }
 
 //export omniFloatInput
@@ -225,6 +232,11 @@ func omniFloatInput(token, rev C.ulonglong, kind, x, y, code, mods, dx, dy C.int
 		return 0
 	}
 	e := window.Input{Kind: floatKinds[kind], X: int(x), Y: int(y), DX: int(dx), DY: int(dy), Code: int(code), Mods: int(mods), Revision: uint64(rev)}
+	e.Game = kind == C.FloatGameMouseDown
+	if e.IsGameKey() && !window.GameKey(e.Code) {
+		// Unsupported media, Fn and OS keys must not drop other held keys.
+		return 1
+	}
 	if kind == C.FloatText {
 		e.Text = C.GoString(text)
 	}
