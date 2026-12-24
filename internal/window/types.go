@@ -24,8 +24,9 @@ type View interface {
 // Width and Height are the original Windows client area in pixels. Revision
 // identifies an input target (geometry and focus), not an individual frame.
 type Frame struct {
+	StreamInfo
 	Motion        bool   // local scheduling hint, never serialized
-	Image         []byte // encoded PNG or JPEG, bounded by MaxFrame
+	Image         []byte // PNG, JPEG or an Annex B video access unit, bounded by MaxFrame
 	Width, Height int
 	Revision      uint64
 	Status        string // a real pause; never accompanied by pixels

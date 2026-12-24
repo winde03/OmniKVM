@@ -29,7 +29,7 @@ func (s *sharedWindow) clickedRenderer(child uintptr) bool {
 }
 
 func (s *sharedWindow) controlMatches(g guiThreadInfo, typing bool) bool {
-	if g.active != s.hwnd || (g.focus != 0 && rootOf(g.focus) != s.hwnd) {
+	if g.active != s.hwnd || (g.focus != 0 && !s.owns(g.focus)) {
 		return false
 	}
 	hit := s.focus.hit
@@ -149,6 +149,7 @@ func sendWindowInput(batch []input) bool {
 // Caller holds s.mu. This source owns only its own drag button/modifiers.
 // Never call the ordinary KVM's global release from a floating window.
 func (s *sharedWindow) releaseLocked() {
+	s.cancelPosted()
 	if s.button != 0 {
 		button(s.button-1, false)
 	}
@@ -185,6 +186,12 @@ func (s *sharedWindow) keyboard(i window.Input) error {
 	g, ok := s.threadInfo()
 	if !ok || !s.controlMatches(g, true) || !s.front() || !s.same() {
 		return errors.New("未能确认输入焦点，请重新点击输入框")
+	}
+	// An overlay may have appeared after an exposed physical click.
+	// Require another click to bind directed input instead of sending a
+	// global shortcut behind an overlay or silently changing routes.
+	if s.multi && s.directed && rootAt(s.focus.x, s.focus.y) != s.hwnd {
+		return errClickChanged
 	}
 	if !sendWindowInput(batch) {
 		return errors.New("Windows 未能完成输入，请核对文字和应用权限")
@@ -246,10 +253,11 @@ func (s *sharedWindow) pointer(i window.Input) bool {
 	// A topmost overlay can cover one pixel while the source is still
 	// foreground. Don't click through another app or a separate popup.
 	hit, _, _ := winAtPoint.Call(packedPoint(x, y))
-	if rootOf(hit) != s.hwnd || !s.front() || !s.same() || !sendWindowInput(batch) {
+	if !s.owns(hit) || !s.front() || !s.same() || !sendWindowInput(batch) {
 		return false
 	}
 	if i.Kind == "down" || i.Kind == "click" {
+		s.posted = nil
 		s.focus = controlFocus{hit: hit, x: x, y: y}
 		s.hint = ""
 	}
@@ -288,14 +296,14 @@ func (s *sharedWindow) Apply(i window.Input) error {
 		s.releaseLocked()
 		return errClickChanged
 	}
-	// A background preview is never an input target. Only PrepareClick
-	// may request foreground activation, never a key, hover, drag or wheel.
-	if !s.front() {
-		s.releaseLocked()
-		return errNeedForeground
-	}
+	// Select the route once. A failed or partially accepted message must
+	// never be replayed as global input (or the reverse).
 	var err error
-	if i.Kind == "key" || i.Kind == "text" {
+	if s.multi && s.directed && s.usePosted(i) {
+		err = s.applyPosted(i)
+	} else if !s.front() {
+		err = errNeedForeground
+	} else if i.Kind == "key" || i.Kind == "text" {
 		err = s.keyboard(i)
 	} else if !s.pointer(i) && i.Kind != "hover" {
 		err = errors.New("请确认点击位置未被其他窗口遮挡，再试一次")

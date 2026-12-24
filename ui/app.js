@@ -167,6 +167,7 @@ function render() {
   renderUpdate();
   if (!state.running) {
     $('#confirm').hidden = true;
+    renderGameForm();
     selected = '';
     drag = null;
     resizing = false;
@@ -542,6 +543,113 @@ function sameWindowConsent(peer,w) {
   return windowConsent && peer && windowConsent.id===peer.id && windowConsent.grant===w.grant &&
     windowConsent.multi===w.multi && windowConsent.limit===w.limit;
 }
+// Drafts are local to this host and the explicitly chosen session. A status
+// poll, another window closing or a failed save must not overwrite an edit.
+const gameForm=$('#gameForm'), gameTarget=$('#gameTarget'), gameStart=$('#gameStart');
+const gameFields={edge:$('#gameEdge'),fps:$('#gameFPS'),mbps:$('#gameMbps'),codec:$('#gameCodec')};
+const gameDrafts=new Map();
+let gamePeer='', gameSelection='', gameFollow=true;
+function gameEnabled(w=state?.window) {
+  return !!(state?.running && state.role==='host' && state.local.os==='darwin' &&
+    windowPeer() && w?.allowed && w.game);
+}
+function gameWindows(w) {
+  return w.active ? (w.sessions || []).filter(s=>s.id && s.game && windowModes.includes(s.mode)) : [];
+}
+function readGame() {
+  return Object.fromEntries(Object.entries(gameFields).map(([key,input])=>[key,input.value]));
+}
+function renderGameForm(peer,w) {
+  const enabled=gameEnabled(w);
+  gameForm.hidden=!enabled;
+  if (!enabled || gamePeer!==peer.id) {
+    gameDrafts.clear();
+    gameSelection='';
+    gameFollow=true;
+    gamePeer=enabled?peer.id:'';
+    if (!enabled) return;
+  }
+  const sessions=gameWindows(w);
+  for (const id of gameDrafts.keys()) {
+    if (id && !sessions.some(s=>s.id===id)) gameDrafts.delete(id);
+  }
+  if (gameSelection && !sessions.some(s=>s.id===gameSelection)) gameSelection='';
+  if (gameFollow && !gameDrafts.has('')) {
+    gameSelection=sessions.find(s=>s.mode==='smooth')?.id || '';
+    if (gameSelection) gameFollow=false;
+  }
+  const target=sessions.find(s=>s.id===gameSelection);
+  html('#gameTarget','<option value="">新浮窗默认值</option>'+sessions.map((s,i)=>
+    '<option dir="auto" value="'+esc(s.id)+'">'+(i+1)+' · '+esc(safe(s.title) || 'Windows 窗口')+'</option>').join(''));
+  if (gameTarget.value!==gameSelection) gameTarget.value=gameSelection;
+  const game=gameDrafts.get(gameSelection) || target?.game || w.game;
+  for (const [key,input] of Object.entries(gameFields)) {
+    if (input.value!==String(game[key])) input.value=game[key];
+  }
+  gameStart.setAttribute('aria-checked',String(!!w.gameStart));
+  $('#gameApply').textContent=target?'应用到窗口':'保存默认值';
+  $('#gameHelp').textContent=(target?'应用后切换到「游戏流畅」，并保存为新浮窗默认值。':
+    '拖入游戏前可开启默认游戏模式。')+'原生最高 4096 × 2160。实际帧率取决于设备和网络。';
+}
+gameTarget.onchange=()=>{
+  if (gameForm.hidden || !gameEnabled()) return;
+  gameFollow=false;
+  gameSelection=gameTarget.value;
+  renderGameForm(windowPeer(),state.window);
+};
+gameForm.oninput=gameForm.onchange=e=>{
+  if (!gameForm.hidden && Object.values(gameFields).includes(e.target)) gameDrafts.set(gameSelection,readGame());
+};
+gameStart.onclick=async()=>{
+  if (busy || gameForm.hidden || !gameEnabled() || !$('#confirm').hidden) return;
+  // Toggling the default mode alone never applies a draft or changes an open window.
+  await action('window-game',{game:state.window.game,value:!state.window.gameStart});
+};
+gameForm.onsubmit=async e=>{
+  e.preventDefault();
+  if (busy || gameForm.hidden || !gameEnabled() || !$('#confirm').hidden) return;
+  const id=gameSelection;
+  if (id!==gameTarget.value || (id && !gameWindows(state.window).some(s=>s.id===id))) return;
+  const v=readGame();
+  // If a target disappeared just before the click, a clean default form
+  // must not turn the old Apply into a write to the user's preferences.
+  if (!id && Object.keys(v).every(key=>v[key]===String(state.window.game[key]))) return;
+  const game={edge:Number(v.edge),fps:Number(v.fps),mbps:Number(v.mbps),codec:v.codec};
+  if (!Number.isInteger(game.mbps) || game.mbps<10 || game.mbps>150) {
+    gameFields.mbps.focus();
+    return toast('请输入 10 到 150 之间的整数码率（Mbps）');
+  }
+  if (!v.edge || ![0,1280,1920,2560,3840].includes(game.edge) ||
+      ![30,60,90,120].includes(game.fps) || !['auto','h264','hevc'].includes(game.codec)) return;
+  const draft=gameDrafts.get(id);
+  const params={game,value:!!state.window.gameStart};
+  if (id) params.id=id;
+  if (await action('window-game',params)) {
+    if (gameDrafts.get(id)===draft) gameDrafts.delete(id);
+    toast(id?'已应用游戏串流设置并保存默认值':'已保存游戏串流默认值');
+  }
+};
+function renderStreamStats(row,session) {
+  if (!row) return;
+  const s=session.stats;
+  row.hidden=session.mode!=='smooth' || !s;
+  if (row.hidden) return;
+  const hw=s.codec==='h264' || s.codec==='hevc';
+  const engine=row.querySelector('.engine');
+  const codec=hw?(s.codec==='h264'?'H.264':'HEVC'):(s.codec==='jpeg'?'JPEG':s.codec==='png'?'PNG':'');
+  engine.textContent=codec ? codec+(hw?(s.decodeUs>0?' 硬编解码':' 硬编'):' 兼容模式') : '正在协商串流';
+  engine.classList.toggle('good',hw && s.decodeUs>0);
+  const positive=v=>Number.isFinite(v) && v>0;
+  const detail=[safe(s.capture),safe(s.transport)];
+  if (positive(s.width) && positive(s.height)) detail.push(s.width+' × '+s.height);
+  if (positive(s.mbps)) detail.push(s.mbps.toFixed(1)+' Mbps');
+  row.querySelector('.streamInfo').textContent=detail.filter(Boolean).join(' · ');
+  row.querySelector('.streamTime').textContent=[['编码',s.encodeUs],['解码',s.decodeUs],['往返',s.rttUs]]
+    .filter(([,us])=>positive(us)).map(([label,us])=>label+' '+(us/1000).toFixed(1)+' ms').join(' · ');
+  const reason=row.querySelector('.warn');
+  reason.hidden=!s.fallback;
+  reason.textContent=safe(s.fallback);
+}
 const windowModes = ['auto','smooth','sharp'];
 $('#windowSessions').onchange=e=>{
   const select=e.target;
@@ -552,6 +660,10 @@ $('#windowSessions').onchange=e=>{
   if (busy || !windowModes.includes(mode)) {
     select.value=session.mode;
     return;
+  }
+  if (mode==='smooth' && session.game && gameEnabled() && !gameDrafts.has(gameSelection)) {
+    gameSelection=id;
+    gameFollow=false;
   }
   action('window-mode',{id,mode});
 };
@@ -564,6 +676,7 @@ function renderWindowSharing() {
     windowConsent=undefined;
   }
   const hint=$('#windowHint'), card=$('#windowCard'), toggle=$('#windowAllow');
+  renderGameForm(peer,w);
   if (!peer && card.hidden) return;
   hint.hidden=card.hidden=!peer;
   const multi=!!(peer && w.supported && w.multi);
@@ -585,32 +698,36 @@ function renderWindowSharing() {
   $('#windowSessions').hidden=!count;
   // Keep changing FPS and selected values out of the markup cache. Polls
   // must not recreate a native select while the user has its menu open.
-  html('#windowSessions',sessions.map(({id,title,mode},index)=>{
+  const gaming=gameEnabled(w);
+  html('#windowSessions',sessions.map(({id,title,mode,game},index)=>{
     const label=esc(safe(title) || 'Windows 窗口');
     const name='第 '+(index+1)+' 个窗口「'+label+'」';
     const quality=!source && windowModes.includes(mode) ?
-      '<span class="windowFPS"></span><select class="windowMode" data-id="'+esc(id)+'" aria-label="'+name+'的画面模式" aria-describedby="windowModeHelp">'+
+      '<span class="windowFPS"></span><select class="windowMode" data-id="'+esc(id)+'" aria-label="'+name+'的画面模式" aria-describedby="'+(gaming?'gameHelp':'windowModeHelp')+'">'+
       '<option value="auto" title="画面快速变化时前台目标 60 FPS，后台最高 6 FPS">自动</option>'+
-      '<option value="smooth" title="前台目标 60 FPS，后台最高 30 FPS">游戏流畅</option>'+
+      '<option value="smooth" title="'+(gaming && game?'按游戏串流设置尝试硬件编解码':'前台目标 60 FPS，后台最高 30 FPS')+'">游戏流畅</option>'+
       '<option value="sharp" title="前台最高 30 FPS，后台最高 6 FPS">清晰</option></select>' : '';
     const raise=source?'':button('window-raise','显示',id,'ghost','aria-label="显示'+name+'"');
     const stop=button('window-stop','停止共享',id,'','aria-label="停止共享'+name+'"');
-    return '<div class="row" role="listitem"><i>'+icon('window')+'</i><div class="grow"><strong dir="auto" title="'+label+'">'+label+'</strong></div>'+quality+raise+stop+'</div>';
+    const stats=gaming && game ? '<div class="streamStats" hidden><span class="engine"></span><span class="streamInfo"></span><span class="streamTime"></span><span class="warn" hidden></span></div>' : '';
+    return '<div class="row'+(stats?' streamRow':'')+'" role="listitem"><i>'+icon('window')+'</i><div class="grow"><strong dir="auto" title="'+label+'">'+label+'</strong></div>'+quality+raise+stop+stats+'</div>';
   }).join(''));
   const modes=$$('#windowSessions .windowMode');
-  $('#windowModeHelp').hidden=!modes.length;
+  $('#windowModeHelp').hidden=gaming || !modes.length;
   modes.forEach(select=>{
     const session=sessions.find(s=>s.id===select.dataset.id);
     if (!session) return;
     if (select.value!==session.mode) select.value=session.mode;
     const fps=Number.isFinite(session.fps) && session.fps>=0 ? Math.round(session.fps) : '—';
     select.previousElementSibling.textContent='接收 '+fps+' FPS';
+    renderStreamStats(select.parentElement.querySelector('.streamStats'),session);
   });
   toggle.hidden=!peer || !source || !w.supported;
   toggle.disabled=!canAllow && !w?.allowed;
   toggle.setAttribute('aria-checked', String(!!peer && source && !!w.allowed));
   if (!peer) return;
   const summary=!w.supported ? '请将 Windows 和 Mac 上的 OmniKVM 都更新到 0.3.0 或更高版本。' :
+    source && multi && (canAllow || w.allowed) ? '本次授权允许 Mac 查看和操作选中的窗口，即使它被其他窗口遮挡。部分游戏需要保持在前台。断开后授权失效。' :
     w.active && multi ? (source ? '窗口切到后台后仍会共享。关闭原窗口时，对应的 Mac 浮窗也会关闭。' :
       '点击浮窗切换控制。鼠标移到左上角可单独关闭浮窗。关闭 Windows 原窗口时，浮窗也会关闭。') :
     w.active ? (source ? '请让原窗口保持在 Windows 前台。停止浮窗不会关闭原窗口。' :
@@ -621,7 +738,7 @@ function renderWindowSharing() {
     '仅共享 Windows 前台的普通窗口。原窗口保持打开，断开连接后授权自动失效。';
   const more=multi && w.active ? (full ? '已达上限，请先停止共享一个窗口。' :
     '在 Windows 上指向另一个前台窗口，按 Ctrl + Option + W 即可添加。') : '';
-  $('#windowSummary').textContent=summary+more;
+  $('#windowSummary').textContent=summary+(gaming?'被遮挡的窗口仍可尝试操作，部分游戏需保持在 Windows 前台。':'')+more;
   $('#windowHelp').hidden=!w.supported || !!w.active;
   hint.className='ghost'+(notice?' warn':w.active || w.allowed?' good':'');
   $('#windowHint span').textContent=notice?'浮窗提示':w.active?'浮窗共享中'+(multi?' · '+usage:''):!w.supported?'浮窗需升级':
@@ -633,7 +750,7 @@ function toggleWindowSharing() {
   if (!peer || state.role!=='client' || !w.supported) return;
   if (w.allowed) return action('window-allow',{value:false});
   const {grant,multi,limit}=w;
-  const scope=multi ? '已配对的 Mac「'+name(peer)+'」可选择和操作这台电脑的前台窗口。只共享选中的窗口，不共享整个桌面。窗口切到后台后仍会显示在 Mac 上。点击浮窗即可切换控制。' :
+  const scope=multi ? '已配对的 Mac「'+name(peer)+'」可选择和操作这台电脑的前台窗口。只共享选中的窗口，不共享整个桌面。窗口切到后台或被遮挡时，Mac 仍可查看和操作。点击浮窗可切换控制，部分游戏需要保持在前台。' :
     '已配对的 Mac「'+name(peer)+'」将能选择、查看和操作这台电脑的前台窗口。';
   ask(multi?'允许多个窗口拖到 Mac？':'允许窗口拖到 Mac？',scope+'仅本次连接有效，断开后自动关闭。','允许本次连接',()=>{
     if (sameWindowConsent(windowPeer(),state.window) && state.window.supported && !state.window.allowed)

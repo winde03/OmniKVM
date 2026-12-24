@@ -97,6 +97,19 @@ func (a *App) snapshot() state {
 		st.Notice = "自动发现暂时不可用。已配对设备会按上次地址重连，也可以在从控手动输入主机的局域网 IPv4 地址。"
 	}
 	for _, p := range peers {
+		if st.Window != nil && st.Window.Game != nil {
+			for i := range st.Window.Sessions {
+				row := &st.Window.Sessions[i]
+				if row.Stats == nil {
+					continue
+				}
+				for _, s := range a.windows.sessions {
+					if s.panelID == row.ID && p.ID == s.peer {
+						row.Stats.RTTUS = int(p.RTT * 1000)
+					}
+				}
+			}
+		}
 		st.Peers = append(st.Peers, peerState{Peer: p, Ready: a.flags[p.ID]&readyFlag != 0, Clip: a.flags[p.ID]&clipFlag != 0})
 	}
 	return st

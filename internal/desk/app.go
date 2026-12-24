@@ -17,6 +17,7 @@ import (
 	"omnikvm/internal/layout"
 	"omnikvm/internal/link"
 	"omnikvm/internal/update"
+	"omnikvm/internal/window"
 	"omnikvm/internal/wire"
 )
 
@@ -79,6 +80,7 @@ const (
 	allowWindowFlag
 	multiWindowFlag
 	motionWindowFlag
+	gameWindowFlag
 )
 
 func New(dir, folder string, device wire.Device, native Native) (*App, error) {
@@ -253,7 +255,7 @@ func (a *App) status(id string) {
 		flags |= readyFlag
 	}
 	if a.canWindow(id) {
-		flags |= windowFlag | multiWindowFlag | motionWindowFlag
+		flags |= windowFlag | multiWindowFlag | motionWindowFlag | gameWindowFlag
 		if a.windows.allowed == id {
 			flags |= allowWindowFlag
 		}
@@ -345,10 +347,10 @@ func (a *App) receive(id string, m wire.Message) {
 		a.acceptView(id, m)
 	case "roster":
 		a.acceptRoster(id, m.Text)
-	case "window-drop", "window-pick", "window-ready", "window-full", "window-accept", "window-reject", "window-detach", "window-mode":
+	case "window-drop", "window-pick", "window-ready", "window-full", "window-accept", "window-reject", "window-detach", "window-mode", "window-game":
 		a.windowMessage(id, m)
 	case "status":
-		flags := m.Size & (clipFlag | readyFlag | windowFlag | allowWindowFlag | multiWindowFlag | motionWindowFlag)
+		flags := m.Size & (clipFlag | readyFlag | windowFlag | allowWindowFlag | multiWindowFlag | motionWindowFlag | gameWindowFlag)
 		good := a.canWindow(id) && flags&(readyFlag|windowFlag) == readyFlag|windowFlag
 		allow := good && a.prefs.Role == "host" && flags&allowWindowFlag != 0
 		a.router.allowWindow(id, allow)
@@ -499,16 +501,17 @@ func (a *App) refreshLocked() {
 }
 
 type action struct {
-	Action  string `json:"action"`
-	Mode    string `json:"mode"`
-	Role    string `json:"role"`
-	ID      string `json:"id"`
-	Code    string `json:"code"`
-	Address string `json:"address"`
-	Device  string `json:"device"`
-	Screen  string `json:"screen"`
-	Key     string `json:"key"`
-	Value   bool   `json:"value"`
+	Game    window.Game `json:"game"`
+	Action  string      `json:"action"`
+	Mode    string      `json:"mode"`
+	Role    string      `json:"role"`
+	ID      string      `json:"id"`
+	Code    string      `json:"code"`
+	Address string      `json:"address"`
+	Device  string      `json:"device"`
+	Screen  string      `json:"screen"`
+	Key     string      `json:"key"`
+	Value   bool        `json:"value"`
 	layout.Placement
 }
 
@@ -574,6 +577,8 @@ func (a *App) act(v action) error {
 		return a.setWindowAllowed(v.Value, v.ID, v.Code)
 	case "window-stop":
 		return a.stopWindows(v.ID)
+	case "window-game":
+		return a.gameSettings(v)
 	case "window-mode":
 		return a.setWindowMode(v.ID, v.Mode)
 	case "window-raise":

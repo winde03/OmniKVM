@@ -25,7 +25,22 @@ func (s *sharedWindow) SameWindow(other window.Source) bool {
 func (s *sharedWindow) SetMulti(enabled bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if !enabled && s.directed {
+		s.releaseLocked()
+		s.directed = false
+	}
 	s.multi = enabled
+}
+
+// SetDirected enables posted input only for a negotiated session, never
+// just because a window can be previewed in the background.
+func (s *sharedWindow) SetDirected(enabled bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.directed != enabled {
+		s.releaseLocked()
+		s.directed = enabled
+	}
 }
 
 func (s *sharedWindow) Foreground() bool { return s.front() }
@@ -89,7 +104,7 @@ func (t windowTarget) canPreview(multi bool) bool {
 
 func (s *sharedWindow) validClickLocked(i window.Input) bool {
 	if !s.multi || s.closed || !i.Valid() || (i.Kind != "down" && i.Kind != "click") ||
-		s.button != 0 || s.status != "" || i.Revision != s.revision || len(s.picture.data) == 0 {
+		s.button != 0 || s.posted != nil && s.posted.button != 0 || s.status != "" || i.Revision != s.revision || len(s.picture.data) == 0 {
 		return false
 	}
 	_, _, ok := atClientPoint(s.bounds, i.X, i.Y)
@@ -103,12 +118,18 @@ func (s *sharedWindow) validClickLocked(i window.Input) bool {
 func (s *sharedWindow) PrepareClick(i window.Input) error {
 	s.mu.Lock()
 	valid := s.validClickLocked(i) && s.refreshLocked() == nil && s.validClickLocked(i)
+	directed := s.directed
 	s.mu.Unlock()
 	if !valid {
 		return errClickChanged
 	}
 	if localChord() {
 		return errors.New("请松开 Windows 上的按键，再点击要操作的位置")
+	}
+	if directed {
+		// Apply chooses the route after checking the latest hit. Do not
+		// raise a window or steal focus from a local Windows user.
+		return nil
 	}
 	if !s.front() {
 		if !s.canPreview(true) {

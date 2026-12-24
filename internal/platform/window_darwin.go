@@ -1,7 +1,8 @@
 package platform
 
 /*
-#cgo LDFLAGS: -framework ImageIO
+#cgo LDFLAGS: -framework ImageIO -framework AVFoundation -framework VideoToolbox -framework CoreMedia -framework CoreVideo -framework QuartzCore
+#include "video_darwin.h"
 #include "window_darwin.h"
 */
 import "C"
@@ -46,7 +47,9 @@ type floatingView struct {
 	revision atomic.Uint64
 	mu       sync.Mutex
 	busy     bool
-	pending  *window.Frame
+	pending  *displayFrame
+	decode   sync.Mutex
+	decoder  *C.OmniDecoder
 }
 
 func ShowWindow(title string, x, y int, send func(window.Input) bool) window.View {
@@ -58,9 +61,67 @@ func ShowWindow(title string, x, y int, send func(window.Input) bool) window.Vie
 	return v
 }
 
-// One frame can be decoding or waiting on AppKit. While the main thread
-// resizes the window, replace the pending frame instead of queuing UI work.
+type displayFrame struct {
+	window.Frame
+	sample unsafe.Pointer // retained native image buffer, consumed by draw
+}
+
+func (f *displayFrame) release() {
+	if f != nil && f.sample != nil {
+		C.omniReleaseSample(f.sample)
+		f.sample = nil
+	}
+}
+
+func (v *floatingView) resetDecoder() {
+	if v.decoder != nil {
+		C.omniDecoderDestroy(v.decoder)
+		v.decoder = nil
+	}
+}
+
+// H.264/HEVC pictures can reference previous pictures. Decode every received
+// access unit in order on the stream worker. Only decoded images can be
+// superseded by a newer one while waiting on the main thread.
+func (v *floatingView) PresentVideo(f window.Frame) bool {
+	v.decode.Lock()
+	defer v.decode.Unlock()
+	if floatForToken(v.id) != v {
+		return false
+	}
+	if f.Status != "" || f.Revision == 0 || f.Width < 1 || f.Width > 16384 || f.Height < 1 || f.Height > 16384 ||
+		f.EncWidth < 2 || f.EncWidth > min(f.Width, 4096) || f.EncHeight < 2 || f.EncHeight > min(f.Height, 4096) ||
+		len(f.Image) == 0 || len(f.Image) > window.MaxFrame || (f.Codec != "h264" && f.Codec != "hevc") {
+		v.failVideo()
+		return false
+	}
+	if v.decoder == nil {
+		v.decoder = C.omniDecoderCreate()
+	}
+	sample := C.omniDecodeFrame(v.decoder, C.bool(f.Codec == "hevc"), C.bool(f.Keyframe), C.int(f.EncWidth), C.int(f.EncHeight),
+		unsafe.Pointer(unsafe.SliceData(f.Image)), C.size_t(len(f.Image)))
+	if sample == nil {
+		v.failVideo()
+		return false
+	}
+	f.Image = nil
+	v.enqueue(displayFrame{Frame: f, sample: sample})
+	return true
+}
+
+func (v *floatingView) failVideo() {
+	v.resetDecoder()
+	// The desk sends the pause message and requests a fallback. Invalidate
+	// the old click target before returning, even if that message is delayed.
+	v.revision.Store(0)
+}
+
+// A pause or a return to independent JPEG/PNG pictures ends the prediction
+// chain. A later video session has to start with a complete keyframe.
 func (v *floatingView) Present(f window.Frame) {
+	v.decode.Lock()
+	defer v.decode.Unlock()
+	v.resetDecoder()
 	if floatForToken(v.id) != v {
 		return
 	}
@@ -69,11 +130,19 @@ func (v *floatingView) Present(f window.Frame) {
 	if f.Status != "" || len(f.Image) == 0 || f.Revision == 0 {
 		f.Image, f.Revision = nil, 0
 	}
-	v.revision.Store(f.Revision)
-	// ReadFrame owns a fresh immutable slice. ImageIO takes its own copy
-	// when the worker consumes the frame. Dropped frames need no extra copy.
+	v.enqueue(displayFrame{Frame: f})
+}
+
+func (v *floatingView) enqueue(f displayFrame) {
 	v.mu.Lock()
+	if floatForToken(v.id) != v {
+		v.mu.Unlock()
+		f.release()
+		return
+	}
+	v.revision.Store(f.Revision)
 	if v.busy {
+		v.pending.release()
 		v.pending = &f
 	} else {
 		v.busy = true
@@ -82,16 +151,21 @@ func (v *floatingView) Present(f window.Frame) {
 	v.mu.Unlock()
 }
 
-func (v *floatingView) draw(f window.Frame) {
+func (v *floatingView) draw(f displayFrame) {
 	if floatForToken(v.id) != v {
+		f.release()
 		return
 	}
 	message := f.Status
-	if len(f.Image) != 0 {
+	if len(f.Image) != 0 || f.sample != nil {
 		message = f.Hint
 	}
 	s := C.CString(message)
 	defer C.free(unsafe.Pointer(s))
+	if f.sample != nil {
+		C.omniPresentSample(C.ulonglong(v.id), C.ulonglong(f.Revision), C.int(f.Width), C.int(f.Height), f.sample, s)
+		return
+	}
 	C.omniFloatPresent(C.ulonglong(v.id), C.ulonglong(f.Revision), C.int(f.Width), C.int(f.Height),
 		unsafe.Pointer(unsafe.SliceData(f.Image)), C.size_t(len(f.Image)), s)
 }
@@ -121,6 +195,17 @@ func (v *floatingView) Raise() {
 func (v *floatingView) Close() {
 	if floatViews.CompareAndDelete(v.id, v) {
 		keyFloat.CompareAndSwap(v.id, 0)
+		v.mu.Lock()
+		v.pending.release()
+		v.pending = nil
+		v.mu.Unlock()
+		// Close can be called under the desk lock. Never wait for VideoToolbox
+		// to finish an outstanding picture on that thread.
+		go func() {
+			v.decode.Lock()
+			v.resetDecoder()
+			v.decode.Unlock()
+		}()
 		C.omniFloatClose(C.ulonglong(v.id))
 	}
 }

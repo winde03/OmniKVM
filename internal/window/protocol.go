@@ -62,6 +62,7 @@ func ReadHello(r io.Reader) (Hello, error) {
 }
 
 type header struct {
+	StreamInfo
 	Width, Height int
 	Revision      uint64
 	Status        string
@@ -70,8 +71,11 @@ type header struct {
 }
 
 func (h header) valid() bool {
+	if !h.StreamInfo.valid(h.Width, h.Height) {
+		return false
+	}
 	if h.Status != "" {
-		return h.Hint == "" && h.Size == 0 && len(h.Status) <= 512 && h.Status == Caption(h.Status)
+		return h.StreamInfo == (StreamInfo{}) && h.Hint == "" && h.Size == 0 && len(h.Status) <= 512 && h.Status == Caption(h.Status)
 	}
 	if h.Hint != "" && (len(h.Hint) > 512 || h.Hint != Caption(h.Hint)) {
 		return false
@@ -80,19 +84,27 @@ func (h header) valid() bool {
 }
 
 func WriteFrame(w io.Writer, f Frame) error {
-	h := header{Width: f.Width, Height: f.Height, Revision: f.Revision, Status: f.Status, Hint: f.Hint, Size: len(f.Image)}
+	h := header{StreamInfo: f.StreamInfo, Width: f.Width, Height: f.Height, Revision: f.Revision, Status: f.Status, Hint: f.Hint, Size: len(f.Image)}
+	// JPEG/PNG dimensions are always derived locally from the image.
+	if h.Codec == "" && h.Status == "" {
+		h.EncWidth, h.EncHeight = 0, 0
+	}
 	if !h.valid() {
 		return errInvalid
 	}
 	if err := writeJSON(w, h); err != nil {
 		return err
 	}
-	if h.Size == 0 {
+	if h.Size == 0 || h.Stamp != 0 {
 		return nil
 	}
 	return write(w, f.Image)
 }
-func ReadFrame(r io.Reader) (Frame, error) {
+func ReadFrame(r io.Reader) (Frame, error) { return ReadStream(r, false, nil) }
+
+// ReadStream enables the video extension only on a negotiated session.
+// A missing datagram leaves the next TLS header intact.
+func ReadStream(r io.Reader, video bool, media func(uint32, int) ([]byte, error)) (Frame, error) {
 	var h header
 	if err := readJSON(r, &h); err != nil {
 		return Frame{}, err
@@ -102,6 +114,29 @@ func ReadFrame(r io.Reader) (Frame, error) {
 	}
 	if h.Status != "" {
 		return Frame{Status: h.Status}, nil
+	}
+	if h.Codec != "" {
+		if !video {
+			return Frame{}, errInvalid
+		}
+		var data []byte
+		var err error
+		if h.Stamp != 0 {
+			if media == nil {
+				return Frame{}, errInvalid
+			}
+			data, err = media(h.Stamp, h.Size)
+		} else {
+			data = make([]byte, h.Size)
+			_, err = io.ReadFull(r, data)
+		}
+		if err != nil {
+			return Frame{}, err
+		}
+		if len(data) != h.Size || len(data) < 4 || data[0] != 0 || data[1] != 0 || !(data[2] == 1 || data[2] == 0 && data[3] == 1) {
+			return Frame{}, errInvalid
+		}
+		return Frame{StreamInfo: h.StreamInfo, Image: data, Width: h.Width, Height: h.Height, Revision: h.Revision, Hint: h.Hint}, nil
 	}
 	data := make([]byte, h.Size)
 	if _, err := io.ReadFull(r, data); err != nil {
@@ -117,10 +152,17 @@ func ReadFrame(r io.Reader) (Frame, error) {
 	if err != nil || config.Width <= 0 || config.Height <= 0 || config.Width > min(h.Width, maxDim) || config.Height > min(h.Height, maxDim) || config.Width*config.Height > 1<<24 {
 		return Frame{}, errInvalid
 	}
-	return Frame{Image: data, Width: h.Width, Height: h.Height, Revision: h.Revision, Hint: h.Hint}, nil
+	h.EncWidth, h.EncHeight = config.Width, config.Height
+	return Frame{StreamInfo: h.StreamInfo, Image: data, Width: h.Width, Height: h.Height, Revision: h.Revision, Hint: h.Hint}, nil
 }
 
 func (i Input) Valid() bool {
+	if i.Kind == "video-port" {
+		return i.Code >= 1024 && i.Code <= 65535 && i == (Input{Kind: i.Kind, Code: i.Code})
+	}
+	if i.Kind == "video-ack" || i.Kind == "video-lost" || i.Kind == "video-error" {
+		return i == (Input{Kind: i.Kind})
+	}
 	if i.Kind == "ack" {
 		return i == (Input{Kind: "ack"})
 	}

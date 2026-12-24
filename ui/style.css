@@ -381,6 +381,35 @@ h2 { font-size: 15px; }
 #windowSessions .ghost { color: var(--blue); }
 #windowSessions .windowFPS { min-width: 86px; font-size: 12px; color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 #windowSessions .windowMode { width: 104px; padding: 4px 8px; font-size: 12px; cursor: pointer; flex-shrink: 0; }
+#windowSessions .streamRow { flex-wrap: wrap; row-gap: 5px; }
+.streamStats {
+  flex: 0 0 calc(100% - 54px);
+  margin-left: 54px;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  font-size: 11.5px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.streamStats .engine { color: var(--blue); }
+.streamStats .engine.good { color: var(--mint); }
+.streamStats .warn { flex-basis: 100%; overflow-wrap: anywhere; }
+#gameForm { margin-top: 13px; padding: 15px 16px 13px; background: #0c25333d; border: var(--thin); border-radius: 12px; }
+.gameHeading { display: flex; align-items: center; gap: 12px; }
+.gameHeading strong { font-size: 14px; white-space: nowrap; }
+#gameForm select, #gameForm input { font-size: 13px; color: var(--fg); padding: 5px 9px; width: 100%; height: 32px; min-width: 0; }
+#gameForm select { cursor: pointer; text-overflow: ellipsis; }
+#gameForm #gameTarget { width: min(46%, 282px); height: 29px; font-size: 12px; }
+#gameStart { margin-left: auto; gap: 10px; }
+.gameOptions { margin-top: 11px; display: grid; grid-template-columns: 1.15fr 1fr 1fr 1fr auto; align-items: end; gap: 12px; }
+.gameOptions label { min-width: 0; display: grid; gap: 4px; color: var(--muted); font-size: 12px; }
+.gameRate { position: relative; }
+.gameRate span { position: absolute; right: 9px; top: 7px; pointer-events: none; }
+#gameForm #gameMbps { padding-right: 48px; font-variant-numeric: tabular-nums; }
+#gameApply { height: 32px; }
+#gameHelp { margin-top: 10px; }
 #windowModeHelp { margin-top: 6px; line-height: 1.7; }
 #windowSession { margin-top: 14px; padding-top: 12px; }
 #windowHelp { line-height: 1.8; }
@@ -425,6 +454,9 @@ progress { height: 6px; margin-top: 6px; width: 100%; accent-color: #66bafa; dis
 }
 @media (max-width: 875px) {
   #windowSessions .row { gap: 8px; }
+  .streamStats { margin-left: 50px; flex-basis: calc(100% - 50px); gap: 3px 8px; }
+  .gameOptions { gap: 8px; }
+  #gameApply { padding-inline: 10px; }
   #windowSessions button { padding-inline: 9px; }
   .brand { font-size: 13px; gap: 4px; }
   body.mac .brand { padding-left: 62px; }

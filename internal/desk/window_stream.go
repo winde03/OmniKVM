@@ -7,11 +7,12 @@ import (
 	"sync/atomic"
 	"time"
 
+	"omnikvm/internal/link"
 	"omnikvm/internal/window"
 )
 
 // Images never use the queue that carries KVM input. A slow renderer
-// or a slow connection is allowed to hold at most one outgoing frame.
+// or a slow connection can hold one image or up to three video frames.
 func (a *App) streamWindow(s *windowSession) {
 	c, err := a.node.DialWindow(s.peer)
 	if err != nil {
@@ -46,7 +47,9 @@ func (a *App) streamWindow(s *windowSession) {
 		return
 	}
 	ack := make(chan struct{}, 1)
-	go a.receiveWindowInputs(s, c, ack)
+	q := &gameFlight{pending: make(chan struct{}, 3)}
+	defer q.close()
+	go a.receiveWindowInputs(s, c, ack, q)
 	tick := time.NewTimer(time.Hour)
 	tick.Stop()
 	defer tick.Stop()
@@ -94,13 +97,18 @@ func (a *App) streamWindow(s *windowSession) {
 		}
 		a.mu.Lock()
 		mode, live := s.mode, a.windows.live(s)
+		game := s.game
 		a.mu.Unlock()
 		if !live {
 			return
 		}
 		foreground := !s.multi || priority == nil || priority.Foreground()
 		if config != nil {
-			config.SetStreamProfile(budget.profile(mode))
+			p := budget.profile(mode)
+			if mode == window.Smooth && game.enabled {
+				p.Game, p.Refresh, p.DisableVideo = game.config, game.refresh, game.disable
+			}
+			config.SetStreamProfile(p)
 		}
 		started := time.Now()
 		f, err := a.nextFrame(s)
@@ -116,16 +124,39 @@ func (a *App) streamWindow(s *windowSession) {
 			return
 		}
 		a.mu.Lock()
-		current := a.windows.live(s) && s.mode == mode && (f.Revision == 0 || f.Revision == s.revision)
+		current := a.windows.live(s) && s.mode == mode && game.config == s.game.config && (f.Revision == 0 || f.Revision == s.revision)
+		if !current && f.Codec != "" {
+			s.game.refresh++
+		}
+		port := s.game.port
+		if s.game.lost != 0 {
+			port = 0
+		}
 		a.mu.Unlock()
 		// Discard stale work after congestion or a mid-capture mode change.
 		// A status/blank must still be sent promptly.
-		if !current || f.Motion && time.Since(captured) > 50*time.Millisecond {
+		if !current || f.Codec == "" && f.Motion && time.Since(captured) > 50*time.Millisecond {
 			continue
 		}
 		changed := f.Revision != prev.Revision || f.Status != prev.Status || f.Hint != prev.Hint || !bytes.Equal(f.Image, prev.Image)
 		wait := capturePeriod(mode, f.Motion, foreground)
-		if (f.Status != "" || len(f.Image) > 0) && (changed || time.Since(sent) > time.Second) {
+		if mode == window.Smooth && game.enabled && f.Status == "" {
+			target := time.Second / time.Duration(game.config.FPS)
+			if f.Codec != "" || len(f.Image) == 0 {
+				wait = target
+			} else {
+				// The image fallback has its own limits, but must also honor
+				// the user's frame rate ceiling.
+				wait = max(wait, target)
+			}
+		}
+		if f.Codec != "" {
+			if !game.enabled || mode != window.Smooth || q.send(c, f, port, s.done) != nil {
+				return
+			}
+			prev = f
+			sent = time.Now()
+		} else if (f.Status != "" || len(f.Image) > 0) && (changed || time.Since(sent) > time.Second) {
 			prev = f
 			captureCost = captured.Sub(started)
 			period = wait
@@ -179,6 +210,9 @@ func (a *App) nextFrame(s *windowSession) (window.Frame, error) {
 		}
 		return window.Frame{Status: f.Status}, nil
 	}
+	if s.revision != rev && f.Codec != "" {
+		s.game.refresh++
+	}
 	if s.revision != rev || len(f.Image) == 0 {
 		return window.Frame{}, nil
 	}
@@ -196,12 +230,18 @@ func (a *App) nextFrame(s *windowSession) (window.Frame, error) {
 	return f, nil
 }
 
-func (a *App) receiveWindowInputs(s *windowSession, c net.Conn, ack chan<- struct{}) {
+func (a *App) receiveWindowInputs(s *windowSession, c net.Conn, ack chan<- struct{}, q *gameFlight) {
 	defer a.finishWindow(s, "")
 	for {
 		in, err := window.ReadInput(c)
 		if err != nil || in.Kind == "close" {
 			return
+		}
+		if in.Kind == "video-ack" || in.Kind == "video-lost" || in.Kind == "video-port" || in.Kind == "video-error" {
+			if !a.videoFeedback(s, q, in) {
+				return
+			}
+			continue
 		}
 		if in.Kind == "ack" {
 			select {
@@ -386,7 +426,7 @@ func (a *App) acceptWindow(id string, c net.Conn) {
 			case <-s.done:
 				return
 			case in := <-queue:
-				if in.Kind != "ack" && in.Kind != "release" && a.router.current() != "" {
+				if in.Kind != "ack" && in.Kind != "release" && in.Kind != "video-ack" && in.Kind != "video-port" && in.Kind != "video-lost" && in.Kind != "video-error" && a.router.current() != "" {
 					continue
 				}
 				c.SetWriteDeadline(time.Now().Add(1500 * time.Millisecond))
@@ -397,15 +437,70 @@ func (a *App) acceptWindow(id string, c net.Conn) {
 			}
 		}
 	}()
+	video := s.game.enabled
+	var media *link.MediaReceiver
+	defer func() {
+		if media != nil {
+			media.Close()
+		}
+	}()
+	decoder, _ := s.view.(interface{ PresentVideo(window.Frame) bool })
+	waitingKey := true
+	triedUDP := false
 	lastStatus := ""
 	for {
 		c.SetReadDeadline(time.Now().Add(5 * time.Second))
-		f, err := window.ReadFrame(c)
+		f, err := window.ReadStream(c, video, media.ReadFrame)
+		if errors.Is(err, link.ErrMediaLost) {
+			waitingKey = true
+			a.mu.Lock()
+			s.game.lost++
+			a.mu.Unlock()
+			if !send(window.Input{Kind: "video-lost"}) {
+				return
+			}
+			continue
+		}
 		if err != nil {
 			a.finishWindow(s, lastStatus)
 			return
 		}
 		lastStatus = f.Status
+		if f.Codec != "" {
+			if waitingKey && !f.Keyframe {
+				if !send(window.Input{Kind: "video-ack"}) {
+					return
+				}
+				continue
+			}
+			begin := time.Now()
+			if decoder == nil || !decoder.PresentVideo(f) {
+				waitingKey = true
+				s.view.Present(window.Frame{Status: "硬件解码不可用，正在切换兼容模式"})
+				if !send(window.Input{Kind: "video-error"}) {
+					return
+				}
+				continue
+			}
+			a.recordGame(s, f, time.Since(begin))
+			waitingKey = false
+			s.frames.add(time.Now())
+			if !triedUDP {
+				triedUDP = true
+				media = link.OpenMediaReceiver(c)
+				if media != nil && !send(window.Input{Kind: "video-port", Code: media.Port()}) {
+					return
+				}
+			}
+			if !send(window.Input{Kind: "video-ack"}) {
+				return
+			}
+			continue
+		}
+		waitingKey = true
+		if video {
+			a.recordGame(s, f, 0)
+		}
 		if len(f.Image) > 0 {
 			s.frames.add(time.Now())
 		}

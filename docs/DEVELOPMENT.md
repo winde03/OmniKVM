@@ -4,7 +4,7 @@
 
 ## 在 Mac 上构建
 
-完整构建使用 macOS、Xcode 与命令行工具、Swift、Go 1.25 或更新版本、Python 3。Go 模块只使用标准库和项目内的包。原生桥接依赖 macOS SDK 或 Windows 系统接口。界面文件随程序嵌入，无需前端打包服务。
+完整构建使用 macOS、Xcode 与命令行工具、Swift、Go 1.25 或更新版本、Python 3。RTP 和 SRTP 使用 Pion，首次构建需能下载 go.mod 中的依赖。许可声明见 [THIRD_PARTY_NOTICES.txt](../ui/THIRD_PARTY_NOTICES.txt)，并随两端程序嵌入。原生桥接依赖 macOS SDK 或 Windows 系统接口。界面文件随程序嵌入，无需前端打包服务。
 
 在仓库根目录执行以下命令。
 
@@ -23,7 +23,7 @@ bash scripts/build.sh all
 
 构建脚本使用 `plutil` 读取版本，并用 Swift 生成图标，单独打包 Windows 也需要在 Mac 上运行。`cmd/setup` 是历史安装器，当前 Windows 版本直接运行便携程序。不要删掉 `cmd/setup/payload/README.txt`，它是历史安装器编译时嵌入的占位文件。
 
-发布目录为 `dist/OmniKVM-0.3.4/`。验包脚本要求目录里只有上述两个文件，其他归档请放在目录外。脚本会核对 Windows PE 架构、GUI 子系统、Mac 安装位置、两种 Mac 可执行文件的架构、应用签名和嵌入的界面。
+发布目录为 `dist/OmniKVM-0.4.0/`。验包脚本要求目录里只有上述两个文件，其他归档请放在目录外。脚本会核对 Windows PE 架构、GUI 子系统、Mac 安装位置、两种 Mac 可执行文件的架构、应用签名和嵌入的界面。
 
 ### 签名和版本
 
@@ -45,7 +45,7 @@ OMNIKVM_UPDATE_KEY="/path/to/private/update.key" bash scripts/prepare-update.sh
 把 `dist/OmniKVM-X.Y.Z/` 中的 `OmniKVM.pkg`、`OmniKVM.exe` 和 `dist/OmniKVM-X.Y.Z-update/` 中的 `OmniKVM-update.json`、`SHA256SUMS.txt` 一并附加到同一版本的 GitHub Release。建议先准备草稿，上传完成后再公开。签名后重新构建必须重新生成更新清单。发布后可用以下命令实际检查、下载和验证两个文件，测试不会启动安装器。
 
 ```sh
-OMNIKVM_TEST_GITHUB=0.3.4 go test -run '^TestGitHubReleaseFixture$' -count=1 -v ./internal/update
+OMNIKVM_TEST_GITHUB=0.4.0 go test -run '^TestGitHubReleaseFixture$' -count=1 -v ./internal/update
 ```
 
 独立分支发布前应替换 `internal/update/feed` 中的仓库名和公钥。仅初次创建独立渠道时，在已保护的目录中运行 `go run ./cmd/update-sign -init -key /path/to/private/update.key`。命令只输出公钥并拒绝覆盖现有文件。后续版本必须沿用同一密钥，丢失后，旧客户端需要手动安装内置新公钥的版本。
@@ -66,6 +66,8 @@ Mac 校验当前应用位置、标识、版本、双架构和代码签名。由�
 | [internal/layout](../internal/layout) | 屏幕几何、旋转、缩放和跨电脑边缘匹配 |
 | [internal/desk](../internal/desk) | 角色、焦点、配置、窗口会话、设备名册和面板接口 |
 | [internal/link](../internal/link) | 局域网发现、设备身份、配对、重连和传输通道 |
+| [internal/wincapture](../internal/wincapture) | Windows Graphics Capture 和 D3D11 客户区裁剪 |
+| [internal/winvideo](../internal/winvideo) | Media Foundation 异步硬件编码器和 Annex B 格式转换 |
 | [internal/window](../internal/window) | 浮窗帧格式、大小限制、输入事件校验 |
 | [internal/update](../internal/update) | 检查 GitHub 版本、验证更新、原位替换与重启 |
 | [internal/drop](../internal/drop) | 文件接收确认、分块传输、校验、中转和落盘 |
@@ -80,20 +82,33 @@ Mac 校验当前应用位置、标识、版本、双架构和代码签名。由�
 ### 从选中窗口到发送输入
 
 1. Windows 从控允许本次连接共享窗口。拖动标题栏或触发快捷键时，Windows 根据实际鼠标位置选择目标，检查窗口句柄、进程、线程和窗口类。
-2. 双端协商功能。两端均为 0.3.3 时，可通过控制通道的 `window-mode` 消息为每个会话选择画面模式。两端均为 0.3.2 或以上时最多同时打开 4 个窗口，配合 0.3.0 或 0.3.1 时使用单窗口模式。重复选择同一个窗口会调出已有浮窗。
-3. Windows 使用 `PrintWindow` 获取所选客户区。清晰模式和自动模式的静态画面优先使用 PNG，超出 6 MiB 时回退到 JPEG。游戏流畅模式及自动模式中的快速运动画面使用并行 JPEG。每个窗口的独立通道最多保留一帧未确认画面，传输动态画面时可同时准备下一帧。采集失败不会改为抓取整个桌面。
-4. Mac 使用无边框 `NSWindow` 和 `NSTextInputClient` 显示画面，只转发输入法已确认的文字。窗口输入与普通键鼠使用不同通道，切换时需检查控制权、点击顺序和画面版本。
-5. 点击后 Windows 尝试激活目标，实际输入前再检查焦点、几何位置与命中窗口。焦点变化或画面过旧会中止该次输入。关闭浮窗只释放会话，断开连接时清除窗口授权。
+2. 两端从 0.3.2 起可同时共享最多 4 个窗口，从 0.3.3 起可逐窗切换模式。从 0.4.0 起，双方协商新能力后才能使用游戏串流和后台定向输入。旧对端沿用原图像协议和前台输入。
+3. Mac 的无边框 NSWindow 按原窗口客户区坐标换算输入位置，NSTextInputClient 只发送输入法确认的文字。输入跟随最后一次点击。窗口通道校验点击顺序、画面版本和有效时间，普通跨屏时暂停浮窗输入。
+4. 前台且未被遮挡时沿用 SendInput。后台或点击位置被遮挡时，Windows 在选中的 HWND 内查找子控件，再次核对 PID、GUI 线程、窗口类、层级、桌面、焦点和坐标。由本机生成固定的 PostMessage 消息，仅允许鼠标、已提交的 Unicode 文字和部分无修饰键的按键。对端不能指定 HWND 或系统消息编号。一次拖动沿用按下时的投递方式。焦点或目标变化时停止输入，等待用户重新点击。
+5. 消息入队不保证目标程序会处理。只接受 Raw Input 的游戏、组合快捷键和独立弹窗可能需要切回前台。浮窗关闭只释放对应会话，断开连接时清除授权。
 
-### 动态画面与帧率
+### 游戏串流
 
-`internal/platform/window_motion.go` 对比相邻画面的采样点。自动模式在运动停止约 550 毫秒后刷新清晰画面。`internal/desk/window_pace.go` 根据采集编码时间和发送至收到确认的时间中较大的值，调整动态帧的最长边与 JPEG 质量。缩放仅影响图片，输入仍使用原窗口坐标。网络拥堵时会丢弃等待超过 50 毫秒的待发动态帧。
+- Mac 的「设备」页可以保存游戏默认值，或把参数应用到指定浮窗。默认 1920 像素长边、60 FPS、35 Mbps，优先 H.264。可选 HEVC、30/60/90/120 FPS、10–150 Mbps、原生或 720p 至 4K。尺寸保持比例，按偶数取整，不放大，长边上限 4096，短边上限 2160。画质设置不改变鼠标坐标系。
+- 每个游戏窗口有独立的 Windows MTA 工作线程。Windows Graphics Capture 仅绑定所选窗口并用 D3D11 读取客户区。采集不可用时尝试 PrintWindow，不抓取整个桌面。CPU 并行缩放并转换为 BT.709 NV12，Media Foundation 枚举硬件 MFT 编码。此路径仍包括 GPU 读回和内存复制。
+- TLS 1.3 窗口连接承载画面头、关键帧、输入、控制和大于 320 KiB 的增量帧。首次解码成功后，Mac 尝试开启临时 UDP 端口。其他增量帧优先使用 SRTP，采用 AES-128-GCM，密钥材料从该窗口的 TLS 会话导出。自定义 RTP 负载类型 96 使用 90 kHz 时间戳、两字节分片序号和最多 1160 字节的 Annex B 数据。每个窗口最多保留三帧未确认视频。分片缺失时丢弃不完整帧，请求关键帧，并在该窗口剩余会话里改用 TLS。
+- Mac 按序解码，要求 VideoToolbox 实际启用硬件加速。使用 IOSurface 和 AVSampleBufferDisplayLayer 显示，等待绘制时保留最新的已解码画面。硬编或硬解不可用时回退到 JPEG，长边最高 1920，面板显示原因。实际码率、帧率和可用编码受驱动、设备、游戏渲染和网络限制。
+- 「清晰」和「自动」静态画面优先 PNG，超过 6 MiB 时尝试 JPEG。「自动」在画面快速变化时使用并行 JPEG，通过采集与发送耗时调整质量，运动结束约 550 毫秒后恢复清晰图像。图片通道只保留一帧未确认图片。
 
-前台动态画面的采集目标为 60 FPS。面板只统计 Mac 近一秒收到的画面数，实际显示还涉及解码、合成和刷新。下面的基准测试比较合成的 1080p 像素数据在不同模式下的处理耗时和每帧大小，不覆盖系统抓屏、网络和显示。
+面板统计 Mac 最近一秒接收并交给显示逻辑的帧数。编码、解码和网络往返时间分别统计，无法代表完整输入到显示的延迟。以下基准测试使用合成图像，仅测量 CPU 图像处理。
 
 ```sh
-go test -run '^$' -bench '^BenchmarkMovingCapture$' -benchmem ./internal/platform
+go test -run '^$' -bench '^Benchmark(MovingCapture|VideoNV12)$' -benchmem ./internal/platform
 ```
+
+在已安装图形驱动的 Windows x64 电脑上使用 PowerShell 测试硬件编码器。把 h264 换成 hevc 可以测试另一种编码。测试仅使用合成画面。
+
+```powershell
+$env:OMNIKVM_TEST_MFT = "h264"
+go test -run '^TestHardwareMFT$' -count=1 -v ./internal/winvideo
+```
+
+Mac 上运行 `go test -run '^TestGameVideoToolbox$' -count=1 -v ./internal/platform`。若系统无法创建硬件解码会话，测试会标记为跳过。此时只能确认格式解析，仍需在可用的图形会话中验证解码和显示。
 
 ## 本地数据和网络
 
@@ -115,12 +130,13 @@ export NODE_PATH="$PWD/build/ui-test/node_modules"
 node scripts/tests/multi-window.cjs
 node scripts/tests/receive-folder.cjs
 node scripts/tests/update.cjs
+node scripts/tests/game.cjs
 ```
 
 改动跨屏和浮窗逻辑时，建议再用两台实际电脑检查以下场景。
 
 - 保持鼠标在本机多屏之间移动，核对系统原有切换和窗口拖动行为。
-- 打开两个同名文档，分别输入不同文字，快速切换后核对输入落点。
+- 同一应用打开两个同名文档，在 Windows 用另一个窗口遮挡它们。依次在两个 Mac 浮窗中点击、输入、拖动和滚动。核对遮挡窗口没有收到输入，并检查焦点改变后不会误发。
 - 在 Mac 关闭一个浮窗，确认 Windows 原窗口仍在。再从 Windows 关闭另一个原窗口，确认对应浮窗消失。
 - 共享窗口化游戏与文档，分别切换模式。核对动态时的接收帧率、静止后的文字清晰度，以及分辨率变化时的点击位置。
 - 测试从控断线、恢复连接以及撤销共享授权。确认不会重放按键或自动重新共享窗口。

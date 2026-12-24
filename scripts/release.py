@@ -15,7 +15,7 @@ win=destination/'OmniKVM.exe'
 assert set(destination.iterdir()) == {mac,win}
 def verify_ui(binary):
     # The complete app UI must be embedded in the executable.
-    for filename in ('index.html','app.js','style.css','mac.svg','win.svg'):
+    for filename in ('index.html','app.js','style.css','mac.svg','win.svg','THIRD_PARTY_NOTICES.txt'):
         assert (Path('ui')/filename).read_bytes() in binary, filename
     assert '五屏布局预览'.encode() not in binary
 

@@ -16,6 +16,8 @@ const sampleCols, sampleRows = 48, 27
 type sceneSample [sampleCols * sampleRows][3]byte
 
 type picture struct {
+	info              window.StreamInfo
+	waiting           bool
 	blank             bool // all-black capture: no usable pixels, never an input target
 	hash              uint64
 	data              []byte

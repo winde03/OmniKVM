@@ -4,11 +4,14 @@ import (
 	"encoding/json"
 	"errors"
 	"omnikvm/internal/layout"
+	"omnikvm/internal/window"
 	"os"
 	"path/filepath"
 )
 
 type preferences struct {
+	Game      window.Game `json:"game"`
+	GameStart bool        `json:"gameStart"`
 	// Older versions saved the last role but had no separate stop flag.
 	DisableUpdates bool                        `json:"disableUpdates,omitempty"`
 	Paused         bool                        `json:"paused"`
@@ -18,7 +21,7 @@ type preferences struct {
 }
 
 func readConfig(dir string) (preferences, error) {
-	p := preferences{Settings: Settings{Map: true}, Positions: map[string]layout.Placement{}}
+	p := preferences{Game: window.DefaultGame(), Settings: Settings{Map: true}, Positions: map[string]layout.Placement{}}
 	b, err := os.ReadFile(filepath.Join(dir, "options.json"))
 	if errors.Is(err, os.ErrNotExist) {
 		return p, nil
@@ -28,6 +31,10 @@ func readConfig(dir string) (preferences, error) {
 	}
 	if err = json.Unmarshal(b, &p); err != nil {
 		return p, err
+	}
+	if !p.Game.Valid() {
+		p.Game = window.DefaultGame()
+		p.GameStart = false
 	}
 	if p.Positions == nil {
 		p.Positions = map[string]layout.Placement{}

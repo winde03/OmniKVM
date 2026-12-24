@@ -2,6 +2,7 @@
 #import <ImageIO/ImageIO.h>
 #include "native_darwin.h"
 #include "window_darwin.h"
+#include "video_darwin.h"
 
 // Main queue only. The image is the *client area* in its entirety. AppKit's
 // bottom-left points and Windows' top-left client pixels need exactly one flip.
@@ -130,6 +131,8 @@ static NSString *plainText(id s) {
 @interface OmniFloatView : NSView <NSWindowDelegate, NSTextInputClient> {
     unsigned long long _token, _revision;
     CGImageRef _image;
+    NSView<OmniVideoSurface> *_video;
+    NSView *_labels;
     NSSize _pixels;
     NSPoint _anchor, _insertion, _lastHover;
     NSTimeInterval _hoverTime;
@@ -143,11 +146,28 @@ static NSString *plainText(id s) {
     NSRange _selection;
 }
 - (instancetype)initAt:(NSPoint)anchor token:(unsigned long long)token;
-- (void)showImage:(CGImageRef)image size:(NSSize)size revision:(unsigned long long)revision status:(NSString *)status;
+- (void)showImage:(CGImageRef)image size:(NSSize)size revision:(unsigned long long)revision
+           status:(NSString *)status surface:(Class)surface sample:(void *)sample;
+- (void)drawLabels;
+- (void)refreshLabels;
 - (void)disarm;
 @end
 
+// The composition and warning labels belong above the video surface, but
+// neither overlay participates in hit testing or becomes first responder.
+@interface OmniVideoLabels : NSView
+@end
+@implementation OmniVideoLabels
+- (NSView *)hitTest:(NSPoint)point { return nil; }
+- (void)drawRect:(NSRect)dirty { [(OmniFloatView *)self.superview drawLabels]; }
+@end
+
 @implementation OmniFloatView
+- (void)refreshLabels {
+    if (_labels) _labels.needsDisplay=YES;
+    else self.needsDisplay=YES;
+}
+
 - (instancetype)initAt:(NSPoint)anchor token:(unsigned long long)token {
     if ((self = [super initWithFrame:NSMakeRect(0,0,680,445)])) {
         _anchor = anchor;
@@ -219,7 +239,7 @@ static NSString *plainText(id s) {
     [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(clearTip) object:nil];
     [_tip release];
     _tip=nil;
-    self.needsDisplay=YES;
+    [self refreshLabels];
 }
 
 - (void)tip:(NSString *)message warning:(BOOL)warning {
@@ -258,12 +278,12 @@ static NSString *plainText(id s) {
 }
 
 - (void)sizeOriginal:(id)sender {
-    if (!_image) return;
+    if (!_image && !_video) return;
     [self disarm];
     [self place:_pixels fill:NO];
 }
 - (void)sizeToScreen:(id)sender {
-    if (!_image) return;
+    if (!_image && !_video) return;
     [self disarm];
     [self place:_pixels fill:YES];
 }
@@ -279,7 +299,7 @@ static NSString *plainText(id s) {
     menu.autoenablesItems=NO;
     NSMenuItem *original=[menu addItemWithTitle:@"原始像素大小" action:@selector(sizeOriginal:) keyEquivalent:@"0"];
     NSMenuItem *fit=[menu addItemWithTitle:@"适应屏幕" action:@selector(sizeToScreen:) keyEquivalent:@""];
-    original.enabled=fit.enabled=(_image!=NULL);
+    original.enabled=fit.enabled=(_image!=NULL || _video!=nil);
     original.target=fit.target=self;
     NSMenuItem *pin=[menu addItemWithTitle:@"置顶" action:@selector(togglePin:) keyEquivalent:@""];
     pin.target=self;
@@ -289,11 +309,32 @@ static NSString *plainText(id s) {
     [NSMenu popUpContextMenu:menu withEvent:event forView:self];
 }
 
-- (void)showImage:(CGImageRef)image size:(NSSize)size revision:(unsigned long long)revision status:(NSString *)status {
-    BOOL resized=image && !NSEqualSizes(size,_pixels);
+- (void)showImage:(CGImageRef)image size:(NSSize)size revision:(unsigned long long)revision
+           status:(NSString *)status surface:(Class)surface sample:(void *)sample {
+    BOOL live=image || sample;
+    BOOL resized=live && !NSEqualSizes(size,_pixels);
     BOOL changed=revision!=_revision;
-    BOOL warn= image && status.length && (changed || ![_status isEqualToString:status]);
-    if (!image || changed || resized) [self disarm];
+    BOOL warn=live && status.length && (changed || ![_status isEqualToString:status]);
+    if (!live || changed || resized) [self disarm];
+    if (sample && !_video) {
+        // Keep the labels and button in the same layer tree as the video.
+        self.wantsLayer=YES;
+        _video=[[[surface alloc] initWithFrame:self.bounds] autorelease];
+        _video.autoresizingMask=NSViewWidthSizable|NSViewHeightSizable;
+        _video.wantsLayer=YES;
+        [self addSubview:_video positioned:NSWindowBelow relativeTo:_closeButton];
+        _labels=[[[OmniVideoLabels alloc] initWithFrame:self.bounds] autorelease];
+        _labels.autoresizingMask=NSViewWidthSizable|NSViewHeightSizable;
+        _labels.wantsLayer=YES;
+        [self addSubview:_labels positioned:NSWindowBelow relativeTo:_closeButton];
+        self.needsDisplay=YES;
+    } else if (!sample && _video) {
+        [_video removeFromSuperview];
+        [_labels removeFromSuperview];
+        _video=nil;
+        _labels=nil;
+    }
+    if (sample) [_video submitSample:sample];
     if (_image) CGImageRelease(_image);
     _image = image ? CGImageRetain(image) : NULL;
     _revision = revision;
@@ -301,14 +342,14 @@ static NSString *plainText(id s) {
     _status = [status copy];
     // A transient pause clears pixels, but remember geometry so a resumed
     // stream does not undo the user's manual sizing or move the window.
-    if (image && (!_fitted || resized)) {
+    if (live && (!_fitted || resized)) {
         _pixels = size;
         [self place:size fill:NO];
         if (!_fitted) [self tip:@"移到顶部可关闭浮窗   ·   ⌥ 拖动   ·   ⌥ 右键打开选项" warning:NO];
         _fitted = YES;
     }
     if (warn && !_armed) [self tip:status warning:YES];
-    self.needsDisplay = YES;
+    if (!sample) self.needsDisplay=YES;
 }
 
 - (BOOL)isOpaque { return YES; }
@@ -332,11 +373,16 @@ static NSString *plainText(id s) {
         BOOL exact=lround(physical.width)==CGImageGetWidth(_image) && lround(physical.height)==CGImageGetHeight(_image);
         CGContextSetInterpolationQuality(ctx,exact ? kCGInterpolationNone : kCGInterpolationHigh);
         CGContextDrawImage(ctx, self.imageRect, _image);
-    } else {
+    } else if (!_video) {
         label(_status, NSMakeRect(18,NSHeight(self.bounds)/2-14,w-36,28),
               rgb(213,227,241),14,NO,YES);
     }
-    if (_image && !_armed && _tip.length && w>48 && NSHeight(self.bounds)>48) {
+    if (!_video) [self drawLabels];
+}
+
+- (void)drawLabels {
+    CGFloat w = NSWidth(self.bounds);
+    if ((_image || _video) && !_armed && _tip.length && w>48 && NSHeight(self.bounds)>48) {
         CGFloat width=MIN(w-20,ceil([_tip sizeWithAttributes:@{NSFontAttributeName:[NSFont systemFontOfSize:13]}].width)+32);
         NSRect box=NSMakeRect(floor((w-width)/2),12,width,32);
         [[rgb(17,26,37) colorWithAlphaComponent:.91] setFill];
@@ -354,7 +400,7 @@ static NSString *plainText(id s) {
 - (BOOL)acceptsFirstResponder { return YES; }
 - (BOOL)acceptsFirstMouse:(NSEvent *)event { return YES; }
 - (BOOL)ready {
-    return _image && self.window.isKeyWindow && NSApp.isActive && !omniSuspended();
+    return (_image || _video) && self.window.isKeyWindow && NSApp.isActive && !omniSuspended();
 }
 - (void)disarm {
     if (_tip) [self clearTip];
@@ -369,7 +415,7 @@ static NSString *plainText(id s) {
         [self unmarkText];
     }
     if (release) omniFloatInput(_token,_revision,FloatRelease,0,0,0,0,0,0,NULL);
-    self.needsDisplay = YES;
+    [self refreshLabels];
 }
 - (void)deactivate:(NSNotification *)note { [self disarm]; }
 - (BOOL)resignFirstResponder { [self disarm]; return [super resignFirstResponder]; }
@@ -443,7 +489,7 @@ static int modifiers(NSEvent *event) {
         _pressed=-1;
         _armed=code==0 && NSPointInRect(p,image);
         if (!_armed) omniFloatInput(_token,_revision,FloatRelease,0,0,0,0,0,0,NULL);
-        self.needsDisplay=YES;
+        [self refreshLabels];
     }
 }
 - (BOOL)mouseDownCanMoveWindow { return NO; }
@@ -549,13 +595,13 @@ static int modifiers(NSEvent *event) {
     _marked=s;
     _selection.location=MIN(selection.location,s.length);
     _selection.length=MIN(selection.length,s.length-_selection.location);
-    self.needsDisplay=YES;
+    [self refreshLabels];
 }
 - (void)unmarkText {
     [_marked release];
     _marked=nil;
     _selection=NSMakeRange(0,0);
-    self.needsDisplay=YES;
+    [self refreshLabels];
 }
 - (BOOL)hasMarkedText { return _marked.length!=0; }
 - (NSRange)markedRange { return NSMakeRange(_marked.length ? 0 : NSNotFound, _marked.length); }
@@ -657,10 +703,18 @@ void omniFloatPresent(unsigned long long token, unsigned long long revision,
             NSWindow *target=floatWindows[@(token)];
             if (target) {
                 OmniFloatView *view=(OmniFloatView *)target.contentView;
-                [view showImage:image size:NSMakeSize(w,h) revision:revision status:message];
+                [view showImage:image size:NSMakeSize(w,h) revision:revision status:message surface:Nil sample:NULL];
             }
             if (image) CGImageRelease(image);
             omniFloatDrawn(token);
         });
     }
+}
+
+// Called on the main queue by the VideoToolbox bridge after decoding. Keeping
+// the AVFoundation surface separate allows standalone geometry tests to link.
+void omniFloatShowVideo(unsigned long long token, unsigned long long revision, NSSize size,
+                        Class surfaceClass, void *sample, NSString *hint) {
+    OmniFloatView *view=(OmniFloatView *)floatWindows[@(token)].contentView;
+    [view showImage:NULL size:size revision:revision status:hint surface:surfaceClass sample:sample];
 }

@@ -8,6 +8,9 @@ import (
 
 func (s *sharedWindow) SetStreamProfile(p window.Profile) {
 	s.mu.Lock()
+	if s.profile.Game != p.Game || s.profile.DisableVideo != p.DisableVideo {
+		s.stopGameLocked()
+	}
 	s.profile = p
 	s.mu.Unlock()
 }

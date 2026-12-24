@@ -15,7 +15,7 @@ import (
 type receivedFrames struct {
 	mu    sync.Mutex
 	next  int
-	times [96]time.Time
+	times [160]time.Time
 }
 
 func (f *receivedFrames) add(now time.Time) {

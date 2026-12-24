@@ -241,23 +241,25 @@ func WindowAt(x, y int) window.Source {
 }
 
 type sharedWindow struct {
+	worker  *gameWorker
 	picture picture
 	profile window.Profile
 	windowTarget
 	original    rect
 	restoreOnce sync.Once
 
-	mu            sync.Mutex // never held across PrintWindow or image encoding
-	closed, armed bool
-	multi         bool
-	hiddenSince   time.Time
-	blankSince    time.Time
-	focus         controlFocus
-	button        int // 0 = no drag, otherwise Code + 1
-	mods          int
-	revision      uint64
-	bounds        rect
-	status, hint  string
+	mu              sync.Mutex // never held across PrintWindow or image encoding
+	closed, armed   bool
+	multi, directed bool
+	posted          *postedControl
+	hiddenSince     time.Time
+	blankSince      time.Time
+	focus           controlFocus
+	button          int // 0 = no drag, otherwise Code + 1
+	mods            int
+	revision        uint64
+	bounds          rect
+	status, hint    string
 }
 
 func (s *sharedWindow) Title() string {
@@ -304,6 +306,7 @@ func (s *sharedWindow) restore() {
 var errWindowGone = errors.New("Windows 窗口已关闭")
 
 func (s *sharedWindow) closeLocked() {
+	s.stopGameLocked()
 	s.closed = true
 	s.picture = picture{}
 	s.releaseLocked()
@@ -317,6 +320,7 @@ func (s *sharedWindow) Close() {
 func (s *sharedWindow) updateLocked(r rect, status string) {
 	if s.revision == 0 || s.bounds != r || s.status != status {
 		s.releaseLocked()
+		s.stopGameLocked()
 		s.bounds, s.status, s.hint = r, status, ""
 		if status != "" {
 			// A minimized or otherwise paused window cannot produce frames.
@@ -348,9 +352,8 @@ func (s *sharedWindow) refreshLocked() error {
 		s.updateLocked(rect{}, "Windows 桌面暂不可用")
 		return nil
 	}
-	// Background permission applies only to preview. Losing the foreground
-	// drops a held gesture or keyboard target, even on a shared UI thread.
-	if !front && (s.armed || s.button != 0) {
+	// A physical gesture never turns into a posted one on focus loss.
+	if !front && s.posted == nil && (s.armed || s.button != 0) {
 		s.releaseLocked()
 		s.revision++
 	}
@@ -358,6 +361,11 @@ func (s *sharedWindow) refreshLocked() error {
 	if !ok {
 		s.updateLocked(rect{}, "Windows 窗口暂不可用")
 		return nil
+	}
+	if s.posted != nil && !s.postedMatches(front, g) {
+		s.releaseLocked()
+		s.revision++
+		s.hint = "输入焦点已变化，请重新点击目标位置"
 	}
 	// An inactive sibling can share this thread. Its active menu or
 	// mouse capture should not blank every other preview.
@@ -372,7 +380,7 @@ func (s *sharedWindow) refreshLocked() error {
 		s.updateLocked(rect{}, "请先在 Windows 完成拖动或处理弹窗")
 		return nil
 	}
-	if s.armed && !s.controlMatches(g, false) {
+	if s.posted == nil && s.armed && !s.controlMatches(g, false) {
 		// The same foreground application is still shareable, but
 		// input must not follow an unrelated focus change.
 		s.releaseLocked()

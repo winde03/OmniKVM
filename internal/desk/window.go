@@ -27,13 +27,17 @@ type WindowNative struct {
 }
 
 type windowEntry struct {
-	Mode  window.Mode `json:"mode,omitempty"`
-	FPS   *int        `json:"fps,omitempty"`
-	ID    string      `json:"id"`
-	Title string      `json:"title"`
+	Game  *window.Game `json:"game,omitempty"`
+	Stats *gameStats   `json:"stats,omitempty"`
+	Mode  window.Mode  `json:"mode,omitempty"`
+	FPS   *int         `json:"fps,omitempty"`
+	ID    string       `json:"id"`
+	Title string       `json:"title"`
 }
 
 type windowStatus struct {
+	Game      *window.Game  `json:"game,omitempty"`
+	GameStart bool          `json:"gameStart"`
 	Grant     string        `json:"grant,omitempty"`
 	Supported bool          `json:"supported"`
 	Allowed   bool          `json:"allowed"`
@@ -60,6 +64,7 @@ type windowManager struct {
 }
 
 type windowSession struct {
+	game                              gameSession
 	mode                              window.Mode // protected by App.mu
 	frames                            receivedFrames
 	peer, panelID                     string
@@ -116,6 +121,11 @@ func (a *App) windowInfo() *windowStatus {
 			continue
 		}
 		st.Supported = true
+		if a.prefs.Role == "host" && a.flags[id]&(multiWindowFlag|motionWindowFlag|gameWindowFlag) == (multiWindowFlag|motionWindowFlag|gameWindowFlag) {
+			config := a.prefs.Game
+			st.Game = &config
+			st.GameStart = a.prefs.GameStart
+		}
 		if a.flags[id]&multiWindowFlag != 0 {
 			st.Multi = true
 			st.Limit = maxSharedWindows
@@ -141,6 +151,13 @@ func (a *App) windowInfo() *windowStatus {
 		if s.mode.Valid() && s.view != nil {
 			fps := s.frames.count(time.Now())
 			entry.Mode, entry.FPS = s.mode, &fps
+			if s.game.enabled {
+				config, stats := s.game.config, s.game.stats
+				entry.Game = &config
+				if stats.Codec != "" {
+					entry.Stats = &stats
+				}
+			}
 		}
 		st.Sessions = append(st.Sessions, entry)
 	}
@@ -364,7 +381,16 @@ func (a *App) windowMessage(id string, m wire.Message) {
 			a.node.Send(id, wire.Message{Type: "window-reject", Size: m.Size})
 			return
 		}
-		if !a.node.Send(id, wire.Message{Type: "window-accept", Size: m.Size, Text: "png-v1"}) {
+		accept := wire.Message{Type: "window-accept", Size: m.Size, Text: "png-v1"}
+		if s.mode.Valid() && a.flags[id]&gameWindowFlag != 0 {
+			s.game.enabled = true
+			s.game.config = a.prefs.Game
+			if a.prefs.GameStart {
+				s.mode = window.Smooth
+			}
+			accept.Name, accept.ID = gameOffer(s.game.config), string(s.mode)
+		}
+		if !a.node.Send(id, accept) {
 			a.endWindow(s, "窗口连接已断开。")
 		}
 		return
@@ -373,11 +399,22 @@ func (a *App) windowMessage(id string, m wire.Message) {
 		return
 	}
 	switch m.Type {
+	case "window-game":
+		s := w.find(id, m.Size)
+		g, ok := readGame(m.Text)
+		if ok && s != nil && s.source != nil && s.conn != nil && s.game.enabled && a.flags[id]&gameWindowFlag != 0 {
+			s.game.config = g
+			s.mode = window.Smooth
+			s.game.disable = false
+			s.game.refresh++
+		}
 	case "window-mode":
 		s := w.find(id, m.Size)
 		mode := window.Mode(m.Text)
 		if s != nil && s.source != nil && s.conn != nil && s.mode.Valid() && mode.Valid() && multi && a.flags[id]&motionWindowFlag != 0 {
 			s.mode = mode
+			s.game.disable = false
+			s.game.refresh++
 		}
 	case "window-detach":
 		if s := w.find(id, m.Size); s != nil && s.multi && s.source != nil {
@@ -432,6 +469,16 @@ func (a *App) windowMessage(id string, m wire.Message) {
 		s.lossless = m.Text == "png-v1"
 		if multi && s.lossless && a.flags[id]&motionWindowFlag != 0 {
 			s.mode = window.Auto
+		}
+		if s.mode.Valid() && a.flags[id]&gameWindowFlag != 0 {
+			if g, ok := readGame(m.Name); ok && (m.ID == "auto" || m.ID == "smooth") {
+				s.game.enabled = true
+				s.game.config = g
+				s.mode = window.Mode(m.ID)
+				if src, ok := s.source.(interface{ SetDirected(bool) }); ok {
+					src.SetDirected(true)
+				}
+			}
 		}
 		if src, ok := s.source.(interface{ SetMulti(bool) }); ok {
 			src.SetMulti(s.multi)

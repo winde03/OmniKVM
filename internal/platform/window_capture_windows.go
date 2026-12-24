@@ -141,6 +141,11 @@ func (s *sharedWindow) Capture(lossless bool) (window.Frame, error) {
 	f := window.Frame{Status: s.status, Revision: s.revision}
 	width, height := int(s.bounds.right-s.bounds.left), int(s.bounds.bottom-s.bounds.top)
 	previous := s.picture
+	profile := s.profile
+	var worker *gameWorker
+	if f.Status == "" && profile.Mode == window.Smooth && profile.Game.Valid() {
+		worker = s.gameLocked()
+	}
 	s.mu.Unlock()
 	if f.Status != "" {
 		return f, nil
@@ -149,18 +154,30 @@ func (s *sharedWindow) Capture(lossless bool) (window.Frame, error) {
 	if width < 1 || height < 1 || width > 16384 || height > 16384 || width*height > 16777216 {
 		return window.Frame{}, errors.New("请缩小 Windows 窗口后再共享")
 	}
-	select {
-	case printSlot <- struct{}{}:
-	case <-time.After(750 * time.Millisecond):
-		// Congestion on other windows must not close this one.
-		return window.Frame{Status: "Windows 正在等待其他窗口响应"}, nil
-	}
 	out := make(chan picture, 1)
-	go func() {
-		result := s.render(width, height, f.Revision, previous, lossless)
-		<-printSlot
-		out <- result
-	}()
+	if worker != nil {
+		req := gameRequest{width, height, f.Revision, profile, out}
+		select {
+		case <-worker.done:
+			return window.Frame{}, nil
+		case worker.requests <- req:
+		case <-time.After(2 * time.Second):
+			return window.Frame{}, errCannotRender
+		}
+	} else {
+		select {
+		case printSlot <- struct{}{}:
+		case <-time.After(750 * time.Millisecond):
+			// Congestion on other windows must not close this one.
+			return window.Frame{Status: "Windows 正在等待其他窗口响应"}, nil
+		}
+
+		go func() {
+			result := s.render(width, height, f.Revision, previous, lossless)
+			<-printSlot
+			out <- result
+		}()
+	}
 	var pix picture
 	select {
 	case pix = <-out:
@@ -172,7 +189,7 @@ func (s *sharedWindow) Capture(lossless bool) (window.Frame, error) {
 	if err := s.refreshLocked(); err != nil {
 		return window.Frame{}, err
 	}
-	if f.Revision != s.revision {
+	if f.Revision != s.revision || pix.waiting {
 		// Do not present a stale bitmap. With no actual pause the next
 		// capture will supply the new geometry or keyboard revision.
 		return window.Frame{Revision: s.revision, Status: s.status}, nil
@@ -213,10 +230,14 @@ func (s *sharedWindow) finishCaptureLocked(pix picture, width, height int, now t
 	f := window.Frame{Revision: s.revision, Hint: s.hint}
 	f.Image, f.Width, f.Height = pix.data, width, height
 	f.Motion = pix.motion
+	f.StreamInfo = pix.info
 	return f, nil
 }
 
 func (s *sharedWindow) render(w, h int, revision uint64, previous picture, lossless bool) picture {
+	return s.withBitmap(w, h, revision, func(buf []byte) picture { return s.encodeCapture(buf, w, h, previous, lossless) })
+}
+func (s *sharedWindow) withBitmap(w, h int, revision uint64, consume func([]byte) picture) picture {
 	// A compatible memory DC created without a source HDC is thread-owned.
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
@@ -257,5 +278,5 @@ func (s *sharedWindow) render(w, h int, revision uint64, previous picture, lossl
 	if ok == 0 || !s.canPreview(multi) {
 		return picture{}
 	}
-	return s.encodeCapture(buf, w, h, previous, lossless)
+	return consume(buf)
 }
